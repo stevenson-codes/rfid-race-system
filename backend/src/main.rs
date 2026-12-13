@@ -2,8 +2,8 @@ use axum::{Router, routing::get};
 
 #[tokio::main]
 async fn main() {
-    // Build the app: one route, GET / -> hello()
-    let app = Router::new().route("/", get(hello));
+    // Build the app: one route, GET /hello -> hello()
+    let app = Router::new().route("/api/hello", get(hello));
 
     // Open a TCP socket on port 3000
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
