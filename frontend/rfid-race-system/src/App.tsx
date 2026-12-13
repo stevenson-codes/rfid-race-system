@@ -1,7 +1,6 @@
 import { useState } from "react";
 
 function App() {
-  // What we show on screen; starts empty until the button is clicked
   const [message, setMessage] = useState("");
 
   async function getHello() {

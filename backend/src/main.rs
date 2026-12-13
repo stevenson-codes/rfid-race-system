@@ -15,7 +15,6 @@ async fn main() {
     axum::serve(listener, app).await.unwrap();
 }
 
-// A handler: an async fn that returns something axum can turn into a response
 async fn hello() -> &'static str {
     "Hello, world!\n"
 }
