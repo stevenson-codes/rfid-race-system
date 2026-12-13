@@ -2,7 +2,9 @@
 name = "backend"
 version = "0.1.0"
 edition = "2024"
+default-run = "backend"
 
 [dependencies]
+async-stream = "0.3.6"
 axum = "0.8.9"
 tokio = { version = "1.54.2", features = ["full"] }
