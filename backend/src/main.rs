@@ -1,0 +1,19 @@
+use axum::{Router, routing::get};
+
+#[tokio::main]
+async fn main() {
+    // Build the app: one route, GET / -> hello()
+    let app = Router::new().route("/", get(hello));
+
+    // Open a TCP socket on port 3000
+    let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
+    println!("Listening on http://localhost:3000");
+
+    // Hand the socket to axum and serve forever
+    axum::serve(listener, app).await.unwrap();
+}
+
+// A handler: an async fn that returns something axum can turn into a response
+async fn hello() -> &'static str {
+    "Hello, world!\n"
+}
