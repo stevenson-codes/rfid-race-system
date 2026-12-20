@@ -27,8 +27,7 @@ function App() {
     <>
       <h1>RFID Race System</h1>
       <button onClick={getHello}>Call /hello</button>
-      <button onClick={postBye}>Call /bye</button>
-      <p>{message}</p>
+      <button onClick={postBye}>Call /bye</button>      <p>{message}</p>
     </>
   );
 }
