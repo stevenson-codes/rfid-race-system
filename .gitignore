@@ -1,6 +1,8 @@
 # ---------- Backend (Rust) ----------
 # Build output from cargo build / cargo run
 backend/target/
+# Reader address and login (secrets)
+.env
 
 # ---------- Frontend (Vite / Node) ----------
 node_modules
