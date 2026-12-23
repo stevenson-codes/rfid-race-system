@@ -9,6 +9,7 @@ Race timing with an Impinj R700 RFID reader. The Rust backend reads tag events f
   - `src/bin/streamer.rs`: a fake reader on port 3001 for testing without hardware.
   - `.env` (not committed): `READER_URL` (hostname, no trailing `/`), `READER_USER`, `READER_PASSWORD`.
 - `frontend/rfid-race-system/`: Vite + React + TypeScript. Proxies `/api` to the backend.
+- `docs/progress.md`: what the reader sends, the buffering test results, reader settings changed, and next steps.
 
 ## Commands
 
@@ -18,5 +19,5 @@ Race timing with an Impinj R700 RFID reader. The Rust backend reads tag events f
 ## Code style
 
 - Prefer no comments in code. Explain the code in chat instead: section by section, briefly, in plain language.
-- Put private helper functions below the public functions that use them.
+- Put all public functions first, then the private helper functions below them.
 - Errors: std only (no `anyhow`).

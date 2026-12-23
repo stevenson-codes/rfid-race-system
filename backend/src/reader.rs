@@ -48,19 +48,27 @@ impl Reader {
         Ok(())
     }
 
-    fn url(&self, path: &str) -> String {
-        format!("{}{}", self.base_url, path)
+    pub async fn stop_inventory(&self) -> Result<(), reqwest::Error> {
+        self.client
+            .post(self.url("/api/v1/profiles/stop"))
+            .basic_auth(&self.user, Some(&self.password))
+            .send()
+            .await?
+            .error_for_status()?;
+        println!("Stopped inventory");
+        Ok(())
     }
 
     pub async fn run_stream(&self) {
         loop {
-            if let Err(err) = self.start_inventory().await {
-                println!("Could not start inventory: {err}");
-            }
             self.read_stream().await;
             println!("Reconnecting in {} seconds...", RECONNECT_DELAY.as_secs());
             sleep(RECONNECT_DELAY).await;
         }
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("{}{}", self.base_url, path)
     }
 
     async fn read_stream(&self) {
