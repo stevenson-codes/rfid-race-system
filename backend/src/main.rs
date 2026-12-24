@@ -18,10 +18,10 @@ async fn main() {
     dotenvy::dotenv().ok();
     let reader = Arc::new(Reader::from_env());
     let pool = db::connect().await.expect("could not open database");
-    let stored_until = db::stored_until(&pool)
+    let last_stored = db::last_stored(&pool)
         .await
         .expect("could not load stored reads");
-    let filter = PassFilter::new(stored_until);
+    let filter = PassFilter::new(last_stored);
     let writer = PassWriter::new(pool);
 
     let app = Router::new()

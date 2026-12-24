@@ -98,7 +98,7 @@ mod tests {
         writer.flush().await;
         assert!(writer.pending.is_empty());
 
-        let stored = db::stored_until(&pool).await.unwrap();
+        let stored = db::last_stored(&pool).await.unwrap();
         assert_eq!(stored.len(), 2);
     }
 }
