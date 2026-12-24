@@ -1,7 +1,6 @@
 use std::env;
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, TimeDelta, Utc};
 use reqwest::{Client, StatusCode, header::CONTENT_TYPE};
 use tokio::time::{sleep, timeout};
 
@@ -15,19 +14,12 @@ const RECONNECT_DELAY: Duration = Duration::from_secs(5);
 const STALL_TIMEOUT: Duration = Duration::from_secs(90);
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 const QUIET_TIMEOUT: Duration = Duration::from_secs(5);
-const CLOCK_TOLERANCE: TimeDelta = TimeDelta::seconds(1);
 
 pub struct Reader {
     client: Client,
     base_url: String,
     user: String,
     password: String,
-}
-
-#[derive(Default)]
-struct Warnings {
-    last_read: Option<DateTime<Utc>>,
-    warned_missing_epc: bool,
 }
 
 impl Reader {
@@ -87,7 +79,9 @@ impl Reader {
     pub async fn run_stream(&self, mut filter: PassFilter, mut writer: PassWriter) {
         loop {
             filter.discard_open();
-            self.read_stream(&mut filter, &mut writer).await;
+            if let Err(err) = self.read_stream(&mut filter, &mut writer).await {
+                println!("Could not connect to reader: {err}");
+            }
             writer.flush().await;
             println!("Reconnecting in {} seconds...", RECONNECT_DELAY.as_secs());
             sleep(RECONNECT_DELAY).await;
@@ -98,27 +92,22 @@ impl Reader {
         format!("{}{}", self.base_url, path)
     }
 
-    async fn read_stream(&self, filter: &mut PassFilter, writer: &mut PassWriter) {
-        let response = self
+    async fn read_stream(
+        &self,
+        filter: &mut PassFilter,
+        writer: &mut PassWriter,
+    ) -> Result<(), reqwest::Error> {
+        let mut response = self
             .client
             .get(self.url("/api/v1/data/stream"))
             .basic_auth(&self.user, Some(&self.password))
             .send()
-            .await
-            .and_then(|response| response.error_for_status());
-
-        let mut response = match response {
-            Ok(response) => response,
-            Err(err) => {
-                println!("Could not connect to reader: {err}");
-                return;
-            }
-        };
+            .await?
+            .error_for_status()?;
         println!("Connected to reader stream");
 
         let mut buffer: Vec<u8> = Vec::new();
         let mut last_event = Instant::now();
-        let mut warnings = Warnings::default();
 
         loop {
             match timeout(POLL_INTERVAL, response.chunk()).await {
@@ -132,7 +121,7 @@ impl Reader {
                         }
                         last_event = Instant::now();
                         match serde_json::from_slice::<Event>(line) {
-                            Ok(event) => handle_event(event, filter, writer, &mut warnings),
+                            Ok(event) => handle_event(event, filter, writer),
                             Err(err) => println!("Could not parse event: {err}"),
                         }
                     }
@@ -153,26 +142,7 @@ impl Reader {
             }
             writer.flush().await;
         }
-    }
-}
-
-impl Warnings {
-    fn check_clock(&mut self, time: DateTime<Utc>) {
-        if let Some(last) = self.last_read
-            && last - time > CLOCK_TOLERANCE
-        {
-            println!(
-                "WARNING: reader clock went back from {last} to {time}, reads are skipped until it catches up"
-            );
-        }
-        self.last_read = Some(time);
-    }
-
-    fn warn_missing_epc(&mut self) {
-        if !self.warned_missing_epc {
-            self.warned_missing_epc = true;
-            println!("Skipping reads without epcHex (not made with the '{PRESET}' preset)");
-        }
+        Ok(())
     }
 }
 
@@ -181,23 +151,16 @@ fn next_line(buffer: &mut Vec<u8>) -> Option<Vec<u8>> {
     Some(buffer.drain(..=end).collect())
 }
 
-fn handle_event(
-    event: Event,
-    filter: &mut PassFilter,
-    writer: &mut PassWriter,
-    warnings: &mut Warnings,
-) {
+fn handle_event(event: Event, filter: &mut PassFilter, writer: &mut PassWriter) {
     match event.kind {
         EventKind::TagInventory { tag } => {
-            warnings.check_clock(event.timestamp);
-            match tag.epc_hex {
-                Some(epc) => writer.add(filter.add_read(
+            if let Some(epc) = tag.epc_hex {
+                writer.add(filter.add_read(
                     event.timestamp,
                     epc,
                     tag.antenna_port,
                     tag.peak_rssi_cdbm,
-                )),
-                None => warnings.warn_missing_epc(),
+                ));
             }
         }
         EventKind::InventoryStatus { status } => {

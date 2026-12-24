@@ -120,7 +120,7 @@ The backend connects to the reader, turns its reads into passes and stores them 
 | `url` | Joins the reader's address and a path. |
 | `read_stream` | Splits the stream into lines, parses each event and feeds tag reads to the `PassFilter`. Hands closed passes to the `PassWriter`. Closes all passes after 5 s with no events, and gives up after 90 s with no data, including while waiting for the reader's first reply. |
 | `next_line` | Takes one complete line out of the buffer, or nothing if the rest has not arrived yet. |
-| `handle_event` | Sends a tag read to the filter. Closes all passes when the reader goes idle. Prints overflow warnings, warns if the reader's clock goes back, and skips reads without `epcHex`. |
+| `handle_event` | Sends a tag read to the filter. Closes all passes when the reader goes idle. Prints overflow warnings and skips reads without `epcHex`. |
 
 - **The reader is never switched on automatically.** If the reconnect loop did that, a Stop would last only until the next reconnect.
 - **Certificate check skipped:** the request tool accepts the reader's self-signed certificate (`danger_accept_invalid_certs`). The connection is still encrypted, but the backend does not confirm it is talking to the real reader. That is fine on a private race network.

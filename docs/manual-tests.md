@@ -60,6 +60,6 @@ sqlite3 race.db "select count(*) from reads a join reads b on a.epc = b.epc and 
 | --- | --- |
 | `Could not connect to reader` | Wrong `READER_URL` or login, or the reader is off or on another network |
 | "Could not start reader" with a 409 | Another preset is running. Press **Stop reader**, then **Start reader**. |
-| `Skipping reads without epcHex` | Some reads were made with a preset other than `race`. This is normal for old stored reads. |
+| `Connected to reader stream`, but no `Saved ...` lines | The reader may be running a preset other than `race`, and reads without `epcHex` are skipped without a message. Press **Stop reader**, then **Start reader**. |
 | Changes to `race_preset.json` have no effect | `race` was already running. Press **Stop reader**, then **Start reader**. |
 | `Could not save ... passes, will retry` | The database file is locked, for example by an unfinished edit in another program |
