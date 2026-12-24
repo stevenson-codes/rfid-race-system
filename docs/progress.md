@@ -126,11 +126,11 @@ The backend connects to the reader, turns its reads into passes and stores them 
 
 **`event.rs`** has the serde types for the reader's events: `tagInventory`, `inventoryStatus` and `overflow`, with any other type parsed as `Other`.
 
-**`passes.rs`** holds the `PassFilter`, with one open pass per tag and antenna.
+**`passes.rs`** holds the `PassFilter`, with one open pass per tag. Reads from different antennas count towards the same pass.
 
 | Function | What it does |
 | --- | --- |
-| `add` | Takes one read. Closes passes that have been quiet for more than 2 s, and the tag's own pass if it has lasted 10 s. Skips reads already stored. Returns the passes it closed. |
+| `add_read` | Takes one read. Closes passes that have been quiet for more than 2 s, and the tag's own pass if it has lasted 10 s. Skips reads already stored. Returns the passes it closed. |
 | `close_all` | Closes every open pass. |
 | `discard_open` | Throws away open passes without saving them. |
 
@@ -141,12 +141,12 @@ The backend connects to the reader, turns its reads into passes and stores them 
 | Column in `reads` | Meaning |
 | --- | --- |
 | `epc` | Tag ID in hex |
-| `antenna` | Antenna port |
+| `antenna` | Antenna that got the strongest read |
 | `first_seen`, `last_seen` | First and last read of the pass |
 | `peak_time`, `peak_rssi_cdbm` | Time and strength of the strongest read, in hundredths of a dBm |
 | `read_count` | Number of reads in the pass |
 
-- **No duplicates after a reconnect:** every reconnect replays the whole buffer. At startup the backend loads each tag's last stored `last_seen` and skips reads at or before it. A unique key on `epc`, `antenna` and `first_seen` catches anything else.
+- **No duplicates after a reconnect:** every reconnect replays the whole buffer. At startup the backend loads each tag's last stored `last_seen` and skips reads at or before it. A unique key on `epc` and `first_seen` catches anything else.
 - **Passes open during a crash are not lost:** they were never saved, so their reads come after the tag's last stored pass and the replay rebuilds them.
 - **Tests:** `cargo test` runs 12 unit tests for event parsing, the pass rules (including a replay after a reconnect) and retrying a failed write.
 

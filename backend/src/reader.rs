@@ -188,7 +188,9 @@ fn handle_event(filter: &mut PassFilter, state: &mut StreamState, event: Event) 
         EventKind::TagInventory { tag } => {
             state.check_clock(event.timestamp);
             match tag.epc_hex {
-                Some(epc) => filter.add(event.timestamp, epc, tag.antenna_port, tag.peak_rssi_cdbm),
+                Some(epc) => {
+                    filter.add_read(event.timestamp, epc, tag.antenna_port, tag.peak_rssi_cdbm)
+                }
                 None => {
                     state.warn_missing_epc();
                     Vec::new()

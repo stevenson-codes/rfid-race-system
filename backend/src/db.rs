@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use sqlx::SqlitePool;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous};
 
-use crate::passes::{Pass, TagKey};
+use crate::passes::Pass;
 
 const DEFAULT_DATABASE_URL: &str = "sqlite://race.db";
 
@@ -25,18 +25,15 @@ pub async fn connect() -> Result<SqlitePool, sqlx::Error> {
 
 pub async fn stored_until(
     pool: &SqlitePool,
-) -> Result<HashMap<TagKey, DateTime<Utc>>, sqlx::Error> {
-    let rows: Vec<(String, i64, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT epc, antenna, last_seen FROM reads
-         WHERE id IN (SELECT MAX(id) FROM reads GROUP BY epc, antenna)",
+) -> Result<HashMap<String, DateTime<Utc>>, sqlx::Error> {
+    let rows: Vec<(String, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT epc, last_seen FROM reads
+         WHERE id IN (SELECT MAX(id) FROM reads GROUP BY epc)",
     )
     .fetch_all(pool)
     .await?;
 
-    Ok(rows
-        .into_iter()
-        .map(|(epc, antenna, last_seen)| ((epc, antenna), last_seen))
-        .collect())
+    Ok(rows.into_iter().collect())
 }
 
 pub async fn insert_passes(pool: &SqlitePool, passes: &[Pass]) -> Result<(), sqlx::Error> {
