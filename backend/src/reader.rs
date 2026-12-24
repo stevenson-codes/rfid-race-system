@@ -1,24 +1,33 @@
 use std::env;
 use std::time::{Duration, Instant};
 
-use reqwest::{Client, StatusCode};
-use sqlx::SqlitePool;
+use chrono::{DateTime, TimeDelta, Utc};
+use reqwest::{Client, StatusCode, header::CONTENT_TYPE};
 use tokio::time::{sleep, timeout};
 
-use crate::db;
-use crate::event::{Event, EventKind, epc_to_hex};
-use crate::passes::{PASS_GAP, Pass, PassFilter};
+use crate::event::{Event, EventKind};
+use crate::passes::{Pass, PassFilter};
+use crate::writer::PassWriter;
 
-const PRESET: &str = "default";
+const PRESET: &str = "race";
+const PRESET_CONFIG: &str = include_str!("../race_preset.json");
 const RECONNECT_DELAY: Duration = Duration::from_secs(5);
 const STALL_TIMEOUT: Duration = Duration::from_secs(90);
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
+const QUIET_TIMEOUT: Duration = Duration::from_secs(5);
+const CLOCK_STEP: TimeDelta = TimeDelta::seconds(1);
 
 pub struct Reader {
     client: Client,
     base_url: String,
     user: String,
     password: String,
+}
+
+#[derive(Default)]
+struct StreamState {
+    last_read: Option<DateTime<Utc>>,
+    warned_missing_epc: bool,
 }
 
 impl Reader {
@@ -37,19 +46,28 @@ impl Reader {
     }
 
     pub async fn start_inventory(&self) -> Result<(), reqwest::Error> {
-        let path = format!("/api/v1/profiles/inventory/presets/{PRESET}/start");
+        let path = format!("/api/v1/profiles/inventory/presets/{PRESET}");
         let response = self
             .client
-            .post(self.url(&path))
+            .put(self.url(&path))
             .basic_auth(&self.user, Some(&self.password))
+            .header(CONTENT_TYPE, "application/json")
+            .body(PRESET_CONFIG)
             .send()
             .await?;
 
         if response.status() == StatusCode::CONFLICT {
-            println!("Inventory was already running");
+            println!("Inventory preset '{PRESET}' was already running");
             return Ok(());
         }
         response.error_for_status()?;
+
+        self.client
+            .post(self.url(&format!("{path}/start")))
+            .basic_auth(&self.user, Some(&self.password))
+            .send()
+            .await?
+            .error_for_status()?;
         println!("Started inventory preset '{PRESET}'");
         Ok(())
     }
@@ -65,10 +83,11 @@ impl Reader {
         Ok(())
     }
 
-    pub async fn run_stream(&self, mut filter: PassFilter, pool: SqlitePool) {
+    pub async fn run_stream(&self, mut filter: PassFilter, mut writer: PassWriter) {
         loop {
             filter.discard_open();
-            self.read_stream(&mut filter, &pool).await;
+            self.read_stream(&mut filter, &mut writer).await;
+            writer.flush().await;
             println!("Reconnecting in {} seconds...", RECONNECT_DELAY.as_secs());
             sleep(RECONNECT_DELAY).await;
         }
@@ -78,7 +97,7 @@ impl Reader {
         format!("{}{}", self.base_url, path)
     }
 
-    async fn read_stream(&self, filter: &mut PassFilter, pool: &SqlitePool) {
+    async fn read_stream(&self, filter: &mut PassFilter, writer: &mut PassWriter) {
         let response = self
             .client
             .get(self.url("/api/v1/data/stream"))
@@ -99,6 +118,7 @@ impl Reader {
         let mut buffer: Vec<u8> = Vec::new();
         let mut last_data = Instant::now();
         let mut last_event = Instant::now();
+        let mut state = StreamState::default();
 
         loop {
             match timeout(POLL_INTERVAL, response.chunk()).await {
@@ -106,7 +126,6 @@ impl Reader {
                     last_data = Instant::now();
                     buffer.extend_from_slice(&chunk);
 
-                    let mut closed = Vec::new();
                     while let Some(end) = buffer.iter().position(|&byte| byte == b'\n') {
                         let line: Vec<u8> = buffer.drain(..=end).collect();
                         let line = line.trim_ascii();
@@ -115,11 +134,10 @@ impl Reader {
                         }
                         last_event = Instant::now();
                         match serde_json::from_slice::<Event>(line) {
-                            Ok(event) => closed.extend(handle_event(filter, event)),
+                            Ok(event) => writer.add(handle_event(filter, &mut state, event)),
                             Err(err) => println!("Could not parse event: {err}"),
                         }
                     }
-                    save(pool, &closed).await;
                 }
                 Ok(Ok(None)) => {
                     println!("Stream ended");
@@ -132,9 +150,11 @@ impl Reader {
                 Err(_) => {}
             }
 
-            if last_event.elapsed().as_secs_f64() > PASS_GAP.as_seconds_f64() {
-                save(pool, &filter.close_all()).await;
+            if last_event.elapsed() > QUIET_TIMEOUT {
+                writer.add(filter.close_all());
             }
+            writer.flush().await;
+
             if last_data.elapsed() >= STALL_TIMEOUT {
                 println!("No data for {} seconds", STALL_TIMEOUT.as_secs());
                 break;
@@ -143,15 +163,38 @@ impl Reader {
     }
 }
 
-fn handle_event(filter: &mut PassFilter, event: Event) -> Vec<Pass> {
+impl StreamState {
+    fn check_clock(&mut self, time: DateTime<Utc>) {
+        if let Some(last) = self.last_read
+            && last - time > CLOCK_STEP
+        {
+            println!(
+                "WARNING: reader clock went back from {last} to {time}, reads are skipped until it catches up"
+            );
+        }
+        self.last_read = Some(time);
+    }
+
+    fn warn_missing_epc(&mut self) {
+        if !self.warned_missing_epc {
+            self.warned_missing_epc = true;
+            println!("Skipping reads without epcHex (not made with the '{PRESET}' preset)");
+        }
+    }
+}
+
+fn handle_event(filter: &mut PassFilter, state: &mut StreamState, event: Event) -> Vec<Pass> {
     match event.kind {
-        EventKind::TagInventory { tag } => match epc_to_hex(&tag.epc) {
-            Some(epc) => filter.add(event.timestamp, epc, tag.antenna_port, tag.peak_rssi_cdbm),
-            None => {
-                println!("Could not decode EPC {}", tag.epc);
-                Vec::new()
+        EventKind::TagInventory { tag } => {
+            state.check_clock(event.timestamp);
+            match tag.epc_hex {
+                Some(epc) => filter.add(event.timestamp, epc, tag.antenna_port, tag.peak_rssi_cdbm),
+                None => {
+                    state.warn_missing_epc();
+                    Vec::new()
+                }
             }
-        },
+        }
         EventKind::InventoryStatus { status } => {
             println!("{}: reader is {}", event.timestamp, status.inventory_status);
             if status.inventory_status == "idle" {
@@ -171,27 +214,6 @@ fn handle_event(filter: &mut PassFilter, event: Event) -> Vec<Pass> {
             Vec::new()
         }
         EventKind::Other => Vec::new(),
-    }
-}
-
-async fn save(pool: &SqlitePool, passes: &[Pass]) {
-    if passes.is_empty() {
-        return;
-    }
-    if let Err(err) = db::insert_passes(pool, passes).await {
-        println!("Could not save {} passes: {err}", passes.len());
-        return;
-    }
-    for pass in passes {
-        println!(
-            "Saved {} antenna {}: peak {:.1} dBm at {}, {} reads over {:.1}s",
-            pass.epc,
-            pass.antenna,
-            pass.peak_rssi_cdbm as f64 / 100.0,
-            pass.peak_time.format("%H:%M:%S%.3f"),
-            pass.read_count,
-            (pass.last_seen - pass.first_seen).as_seconds_f64()
-        );
     }
 }
 

@@ -1,0 +1,21 @@
+{
+  "eventConfig": {
+    "tagInventory": {
+      "epc": "disabled",
+      "epcHex": "enabled",
+      "frequency": "disabled",
+      "transmitPowerCdbm": "disabled",
+      "tid": "disabled"
+    }
+  },
+  "antennaConfigs": [
+    {
+      "antennaPort": 1,
+      "transmitPowerCdbm": 3300,
+      "inventorySession": 2,
+      "inventorySearchMode": "dual-target",
+      "estimatedTagPopulation": 32,
+      "rfMode": 1110
+    }
+  ]
+}

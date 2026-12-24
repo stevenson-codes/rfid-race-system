@@ -5,11 +5,11 @@ Race timing with an Impinj R700 RFID reader. The Rust backend reads tag events f
 ## Layout
 
 - `backend/`: Rust (axum, tokio, reqwest). Serves on port 3000. All routes live under `/api/`.
-  - `src/reader.rs`: talks to the reader. Starts and stops the `default` inventory preset, reads `/api/v1/data/stream` line by line, and reconnects when the stream drops.
-  - `src/event.rs`: serde types for the reader's events, and `epc_to_hex` (the reader sends EPCs as URL-safe base64).
+  - `src/reader.rs`: talks to the reader. Puts `race_preset.json` on the reader as the `race` preset, starts and stops it, reads `/api/v1/data/stream` line by line, and reconnects when the stream drops.
+  - `src/event.rs`: serde types for the reader's events. EPCs come from `epcHex` (uppercase hex), which the `race` preset turns on.
   - `src/passes.rs`: `PassFilter` turns raw reads into passes, one row per tag per pass, keeping the strongest read. A pass closes after `PASS_GAP` (2 s) of silence or after `PASS_MAX` (10 s).
+  - `src/writer.rs`: `PassWriter` queues closed passes and retries until they are saved.
   - `src/db.rs`: SQLite through sqlx. Migrations live in `migrations/` and run at startup.
-  - `src/bin/streamer.rs`: a fake reader on port 3001 for testing without hardware.
   - `.env` (not committed): `READER_URL` (hostname, no trailing `/`), `READER_USER`, `READER_PASSWORD`. Optional: `DATABASE_URL` (default `sqlite://race.db`), `PORT` (default 3000).
 - `frontend/rfid-race-system/`: Vite + React + TypeScript. Proxies `/api` to the backend.
 - `docs/progress.md`: what the reader sends, the buffering test results, reader settings changed, and next steps.

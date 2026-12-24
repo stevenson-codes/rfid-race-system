@@ -12,7 +12,7 @@ The backend turns the raw reads into passes, one row per tag each time it is in 
 
 The reader at `impinj-17-38-5b.local` answers over HTTPS with a username and password, and its event stream sends one JSON event per line. A 15-second capture with one preset running gave 2,637 events from 18 tags, and every line parsed.
 
-A tag read looks like this:
+With the `default` preset, a tag read looks like this:
 
 ```json
 {"timestamp":"2026-12-23T21:45:26.335147730Z","eventType":"tagInventory",
@@ -34,7 +34,14 @@ A tag read looks like this:
 | Stream settings | `GET` / `PUT /api/v1/http-stream` | 200 / 204 |
 | API description | `GET /api/v1/openapi.json` | 200 (`/openapi.json` only redirects to the web page) |
 
-`default` is the only preset on the reader, and it reads from antenna 1.
+The reader has two presets, `default` and `race`. Both read from antenna 1 with the same radio settings. The backend uses `race`, defined in `backend/race_preset.json`. It sends `epcHex` in place of `epc` and leaves out `frequency`, `transmitPowerCdbm` and `tid`:
+
+```json
+{"timestamp":"2026-12-24T00:56:03.937523270Z","eventType":"tagInventory",
+ "tagInventoryEvent":{"epcHex":"000000000000000000009090","antennaPort":1,"peakRssiCdbm":-7300}}
+```
+
+`epcHex` is uppercase. The reader refuses to replace a preset while it is running (409).
 
 ## Buffering: HTTP stream instead of MQTT
 
@@ -84,11 +91,11 @@ A 75-second recording with the 9090 tag next to the antenna had 12,913 reads fro
 | Backend killed with `kill -9`, restarted 15 s later | All 9,950 reads from a separate capture fall inside exactly one stored pass. Read counts match for all 94 passes. No duplicates or overlaps |
 | Stop button | The reader's `idle` event closed and saved all 9 open passes at once |
 
-**Reader options not used yet:** the reader can suppress repeat reads itself (`tagReporting.reportingIntervalSeconds`), but it keeps only the first read of each interval and loses the strongest one. It can also send EPCs as hex (`epcHex`). Both are inventory preset settings, and the `default` preset is unchanged. The preset uses session 2 with `dual-target` search, which makes tags answer on every round.
+**Reader options not used yet:** the reader can suppress repeat reads itself (`tagReporting.reportingIntervalSeconds`), but it keeps only the first read of each interval and loses the strongest one. This is an inventory preset setting. The `race` preset uses session 2 with `dual-target` search, which makes tags answer on every round.
 
 ## Reader settings changed
 
-Only the stream settings were changed. The reader's certificate, clock and other system settings are as they came.
+The stream settings were changed and the `race` preset was added. The reader's certificate, clock and other system settings are as they came.
 
 | Setting | Factory value | Now | What it does |
 | --- | --- | --- | --- |
@@ -100,25 +107,24 @@ To go back to the factory values, send `PUT /api/v1/http-stream` with `{}` as th
 
 ## Backend
 
-The backend connects to the reader, turns its reads into passes and stores them in SQLite. It has two routes to start and stop the reader. It reads settings from `backend/.env`: `READER_URL` (the hostname, with no `/` at the end), `READER_USER` and `READER_PASSWORD`, plus the optional `DATABASE_URL` (default `sqlite://race.db`) and `PORT` (default 3000). Libraries added: `dotenvy` loads `.env`, `sqlx` runs SQLite, `serde` and `serde_json` parse events, `chrono` handles timestamps and `base64` decodes EPCs.
+The backend connects to the reader, turns its reads into passes and stores them in SQLite. It has two routes to start and stop the reader. It reads settings from `backend/.env`: `READER_URL` (the hostname, with no `/` at the end), `READER_USER` and `READER_PASSWORD`, plus the optional `DATABASE_URL` (default `sqlite://race.db`) and `PORT` (default 3000). Libraries added: `dotenvy` loads `.env`, `sqlx` runs SQLite, `serde` and `serde_json` parse events and `chrono` handles timestamps.
 
 **`reader.rs`** holds a `Reader`: the request tool, the reader's address and the login.
 
 | Function | What it does |
 | --- | --- |
 | `from_env` | Builds the `Reader` from `.env`. Stops the program with the variable's name if one is missing. |
-| `start_inventory` | Asks the reader to start reading. A 409 means it was already running, which counts as success. |
+| `start_inventory` | Puts the `race` preset on the reader, then starts it. A 409 on the first request means `race` is already running, which counts as success. A 409 on the second means something else is running, which is an error. |
 | `stop_inventory` | Asks the reader to stop reading. |
 | `run_stream` | Loops forever: listen to the stream, and after a drop wait 5 seconds and reconnect. Throws away open passes before each connection, because the replay rebuilds them. |
 | `url` | Joins the reader's address and a path. |
-| `read_stream` | Splits the stream into lines, parses each event and feeds tag reads to the `PassFilter`. Saves passes as they close. Closes all passes after 2 s with no events, and gives up after 90 s with no data. |
-| `handle_event` | Sends a tag read to the filter. Closes all passes when the reader goes idle. Prints overflow warnings. |
-| `save` | Writes closed passes to the database and prints one line per pass. |
+| `read_stream` | Splits the stream into lines, parses each event and feeds tag reads to the `PassFilter`. Hands closed passes to the `PassWriter`. Closes all passes after 5 s with no events, and gives up after 90 s with no data. |
+| `handle_event` | Sends a tag read to the filter. Closes all passes when the reader goes idle. Prints overflow warnings, warns if the reader's clock goes back, and skips reads without `epcHex`. |
 
 - **The reader is never switched on automatically.** If the reconnect loop did that, a Stop would last only until the next reconnect.
 - **Certificate check skipped:** the request tool accepts the reader's self-signed certificate (`danger_accept_invalid_certs`). The connection is still encrypted, but the backend does not confirm it is talking to the real reader. That is fine on a private race network.
 
-**`event.rs`** has the serde types for the reader's events: `tagInventory`, `inventoryStatus` and `overflow`, with any other type parsed as `Other`. `epc_to_hex` turns the base64 EPC into hex.
+**`event.rs`** has the serde types for the reader's events: `tagInventory`, `inventoryStatus` and `overflow`, with any other type parsed as `Other`.
 
 **`passes.rs`** holds the `PassFilter`, with one open pass per tag and antenna.
 
@@ -127,6 +133,8 @@ The backend connects to the reader, turns its reads into passes and stores them 
 | `add` | Takes one read. Closes passes that have been quiet for more than 2 s, and the tag's own pass if it has lasted 10 s. Skips reads already stored. Returns the passes it closed. |
 | `close_all` | Closes every open pass. |
 | `discard_open` | Throws away open passes without saving them. |
+
+**`writer.rs`** holds the `PassWriter`. It queues closed passes and saves them in order. If a write fails, it keeps them and tries again after 1 second.
 
 **`db.rs`** opens `race.db` (creating it if needed), runs the migrations in `migrations/`, and writes passes in one transaction per batch.
 
@@ -140,7 +148,7 @@ The backend connects to the reader, turns its reads into passes and stores them 
 
 - **No duplicates after a reconnect:** every reconnect replays the whole buffer. At startup the backend loads each tag's last stored `last_seen` and skips reads at or before it. A unique key on `epc`, `antenna` and `first_seen` catches anything else.
 - **Passes open during a crash are not lost:** they were never saved, so their reads come after the tag's last stored pass and the replay rebuilds them.
-- **Tests:** `cargo test` runs 11 unit tests for event parsing, EPC decoding and the pass rules, including a replay after a reconnect.
+- **Tests:** `cargo test` runs 12 unit tests for event parsing, the pass rules (including a replay after a reconnect) and retrying a failed write.
 
 **`main.rs`** loads `.env`, opens the database, shares one `Reader` between the routes and the stream job (using `Arc`), and starts the web server.
 
@@ -149,7 +157,7 @@ The backend connects to the reader, turns its reads into passes and stores them 
 | `POST /api/reader/start` | Starts the reader | 204, or 502 with the reason |
 | `POST /api/reader/stop` | Stops the reader | 204, or 502 with the reason |
 
-All backend routes live under `/api/`, so other addresses are left for frontend pages. `src/bin/streamer.rs`, the fake reader on port 3001, is unchanged and no longer used by the backend.
+All backend routes live under `/api/`, so other addresses are left for frontend pages.
 
 ## Frontend
 
@@ -169,6 +177,6 @@ The page has a **Start reader** and a **Stop reader** button in place of the old
 - [ ] Decide how a race time is taken from a pass: the peak time, the first read or the last read. All three are stored.
 - [ ] Test a real pass, walking a tag past the antenna, to check the 2 s gap. So far only a still tag and a waved tag have been tested.
 - [ ] Decide whether stopping the backend with Ctrl+C should also stop the reader. Leaving it running keeps reads buffered if the backend crashes mid-race.
-- [ ] Set up clock sync (NTP) on the reader. Its clock was about 88 seconds behind the Mac, and race times come from the reader's timestamps.
+- [ ] Set up clock sync (NTP) on the reader, before a race and not during one: if the clock goes back, reads are skipped until it catches up. Its clock was about 88 seconds behind the Mac, and race times come from the reader's timestamps.
 - [ ] Check whether the history buffer survives a reader reboot. It has not been tested and is probably lost.
 - [ ] Later, if the system runs on a shared network: check the reader's certificate properly, either by trusting only this reader's certificate or by installing a named certificate on the reader.

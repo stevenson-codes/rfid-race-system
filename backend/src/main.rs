@@ -2,6 +2,7 @@ mod db;
 mod event;
 mod passes;
 mod reader;
+mod writer;
 
 use std::env;
 use std::sync::Arc;
@@ -10,6 +11,7 @@ use axum::{Router, extract::State, http::StatusCode, routing::post};
 
 use passes::PassFilter;
 use reader::Reader;
+use writer::PassWriter;
 
 #[tokio::main]
 async fn main() {
@@ -20,6 +22,7 @@ async fn main() {
         .await
         .expect("could not load stored reads");
     let filter = PassFilter::new(stored_until);
+    let writer = PassWriter::new(pool);
 
     let app = Router::new()
         .route("/api/reader/start", post(start_reader))
@@ -32,7 +35,7 @@ async fn main() {
         .unwrap();
     println!("Listening on http://localhost:{port}");
 
-    tokio::spawn(async move { reader.run_stream(filter, pool).await });
+    tokio::spawn(async move { reader.run_stream(filter, writer).await });
 
     axum::serve(listener, app).await.unwrap();
 }
