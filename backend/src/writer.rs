@@ -70,7 +70,7 @@ mod tests {
     use sqlx::sqlite::SqlitePoolOptions;
 
     fn pass(epc: &str, millis: i64) -> Pass {
-        let time = DateTime::from_timestamp_millis(1_766_530_000_000 + millis).unwrap();
+        let time = DateTime::from_timestamp_millis(millis).unwrap();
         Pass {
             epc: epc.into(),
             antenna: 1,

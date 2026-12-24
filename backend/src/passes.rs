@@ -115,7 +115,7 @@ mod tests {
     use super::*;
 
     fn at(millis: i64) -> DateTime<Utc> {
-        DateTime::from_timestamp_millis(1_766_530_000_000 + millis).unwrap()
+        DateTime::from_timestamp_millis(millis).unwrap()
     }
 
     fn filter() -> PassFilter {
@@ -168,7 +168,7 @@ mod tests {
     }
 
     #[test]
-    fn a_tag_that_stays_in_range_gets_a_row_every_pass_max() {
+    fn a_tag_that_stays_in_range_gets_a_pass_every_pass_max() {
         let mut f = filter();
         let mut closed = Vec::new();
         for i in 0..=250 {
@@ -196,7 +196,7 @@ mod tests {
     }
 
     #[test]
-    fn skips_reads_already_stored() {
+    fn skips_reads_up_to_the_last_stored_pass() {
         let stored = HashMap::from([("a".to_string(), at(1000))]);
         let mut f = PassFilter::new(stored);
         f.add_read(at(500), "a".into(), 1, -4000);
