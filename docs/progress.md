@@ -118,7 +118,7 @@ The backend connects to the reader, turns its reads into passes and stores them 
 | `stop_inventory` | Asks the reader to stop reading. |
 | `run_stream` | Loops forever: listen to the stream, and after a drop wait 5 seconds and reconnect. Throws away open passes before each connection, because the replay rebuilds them. |
 | `url` | Joins the reader's address and a path. |
-| `read_stream` | Splits the stream into lines, parses each event and feeds tag reads to the `PassFilter`. Hands closed passes to the `PassWriter`. Closes all passes after 5 s with no events, and gives up after 90 s with no data. |
+| `read_stream` | Splits the stream into lines, parses each event and feeds tag reads to the `PassFilter`. Hands closed passes to the `PassWriter`. Closes all passes after 5 s with no events, and gives up after 90 s with no data, including while waiting for the reader's first reply. |
 | `handle_event` | Sends a tag read to the filter. Closes all passes when the reader goes idle. Prints overflow warnings, warns if the reader's clock goes back, and skips reads without `epcHex`. |
 
 - **The reader is never switched on automatically.** If the reconnect loop did that, a Stop would last only until the next reconnect.

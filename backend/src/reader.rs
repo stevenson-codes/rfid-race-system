@@ -34,6 +34,7 @@ impl Reader {
     pub fn from_env() -> Reader {
         let client = Client::builder()
             .danger_accept_invalid_certs(true)
+            .read_timeout(STALL_TIMEOUT)
             .build()
             .expect("could not build HTTP client");
 
@@ -116,14 +117,12 @@ impl Reader {
         println!("Connected to reader stream");
 
         let mut buffer: Vec<u8> = Vec::new();
-        let mut last_data = Instant::now();
         let mut last_event = Instant::now();
         let mut state = StreamState::default();
 
         loop {
             match timeout(POLL_INTERVAL, response.chunk()).await {
                 Ok(Ok(Some(chunk))) => {
-                    last_data = Instant::now();
                     buffer.extend_from_slice(&chunk);
 
                     while let Some(end) = buffer.iter().position(|&byte| byte == b'\n') {
@@ -154,11 +153,6 @@ impl Reader {
                 writer.add(filter.close_all());
             }
             writer.flush().await;
-
-            if last_data.elapsed() >= STALL_TIMEOUT {
-                println!("No data for {} seconds", STALL_TIMEOUT.as_secs());
-                break;
-            }
         }
     }
 }
