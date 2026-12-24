@@ -139,7 +139,7 @@ The backend connects to the reader, turns its reads into passes and stores them 
 
 **`db.rs`** opens `race.db` (creating it if needed), runs the migrations in `migrations/`, and writes passes in one transaction per batch.
 
-| Column in `reads` | Meaning |
+| Column in `passes` | Meaning |
 | --- | --- |
 | `epc` | Tag ID in hex |
 | `antenna` | Antenna that got the strongest read |
@@ -149,7 +149,7 @@ The backend connects to the reader, turns its reads into passes and stores them 
 
 - **No duplicates after a reconnect:** every reconnect replays the whole buffer. At startup the backend loads each tag's last stored `last_seen` and skips reads at or before it. A unique key on `epc` and `first_seen` catches anything else.
 - **Passes open during a crash are not lost:** they were never saved, so their reads come after the tag's last stored pass and the replay rebuilds them.
-- **Tests:** `cargo test` runs 13 unit tests for event parsing, line splitting, the pass rules (including a replay after a reconnect) and retrying a failed write.
+- **Tests:** `cargo test` runs 14 unit tests for event parsing, line splitting, finding each tag's last stored pass, the pass rules (including a replay after a reconnect) and retrying a failed write.
 
 **`main.rs`** loads `.env`, opens the database, shares one `Reader` between the routes and the stream job (using `Arc`), and starts the web server.
 

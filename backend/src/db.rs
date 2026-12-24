@@ -25,7 +25,7 @@ pub async fn connect() -> Result<SqlitePool, sqlx::Error> {
 
 pub async fn last_stored(pool: &SqlitePool) -> Result<HashMap<String, DateTime<Utc>>, sqlx::Error> {
     let rows: Vec<(String, DateTime<Utc>)> =
-        sqlx::query_as("SELECT epc, MAX(last_seen) FROM reads GROUP BY epc")
+        sqlx::query_as("SELECT epc, MAX(last_seen) FROM passes GROUP BY epc")
             .fetch_all(pool)
             .await?;
 
@@ -36,7 +36,7 @@ pub async fn insert_passes(pool: &SqlitePool, passes: &[Pass]) -> Result<(), sql
     let mut transaction = pool.begin().await?;
     for pass in passes {
         sqlx::query(
-            "INSERT OR IGNORE INTO reads
+            "INSERT OR IGNORE INTO passes
              (epc, antenna, first_seen, last_seen, peak_time, peak_rssi_cdbm, read_count)
              VALUES (?, ?, ?, ?, ?, ?, ?)",
         )
@@ -51,4 +51,42 @@ pub async fn insert_passes(pool: &SqlitePool, passes: &[Pass]) -> Result<(), sql
         .await?;
     }
     transaction.commit().await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn time(text: &str) -> DateTime<Utc> {
+        text.parse().unwrap()
+    }
+
+    fn pass(epc: &str, seen: &str) -> Pass {
+        Pass {
+            epc: epc.into(),
+            antenna: 1,
+            first_seen: time(seen),
+            last_seen: time(seen),
+            peak_time: time(seen),
+            peak_rssi_cdbm: -5000,
+            read_count: 1,
+        }
+    }
+
+    #[sqlx::test]
+    async fn last_stored_is_the_latest_pass_of_each_tag(pool: SqlitePool) {
+        let passes = [
+            pass("A", "2026-12-23T10:00:05.000000001Z"),
+            pass("A", "2026-12-23T10:00:05Z"),
+            pass("B", "2026-12-23T10:00:07Z"),
+            pass("B", "2026-12-23T10:00:06.5Z"),
+        ];
+        insert_passes(&pool, &passes).await.unwrap();
+
+        let expected = HashMap::from([
+            ("A".to_string(), time("2026-12-23T10:00:05.000000001Z")),
+            ("B".to_string(), time("2026-12-23T10:00:07Z")),
+        ]);
+        assert_eq!(last_stored(&pool).await.unwrap(), expected);
+    }
 }

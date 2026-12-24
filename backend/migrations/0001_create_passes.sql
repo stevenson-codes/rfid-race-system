@@ -1,4 +1,4 @@
-CREATE TABLE reads (
+CREATE TABLE passes (
     id INTEGER PRIMARY KEY,
     epc TEXT NOT NULL,
     antenna INTEGER NOT NULL,

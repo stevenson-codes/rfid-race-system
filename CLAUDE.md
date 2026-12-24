@@ -18,7 +18,7 @@ Race timing with an Impinj R700 RFID reader. The Rust backend reads tag events f
 ## Commands
 
 - Backend: `cargo run`, `cargo test` and `cargo clippy --all-targets`, run from `backend/`.
-- Database: `sqlite3 backend/race.db "select * from reads order by id desc limit 10;"`.
+- Database: `sqlite3 backend/race.db "select * from passes order by id desc limit 10;"`.
 - Frontend: `npm run dev` and `npm run lint`, run from `frontend/rfid-race-system/`.
 
 ## Code style

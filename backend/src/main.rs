@@ -20,7 +20,7 @@ async fn main() {
     let pool = db::connect().await.expect("could not open database");
     let last_stored = db::last_stored(&pool)
         .await
-        .expect("could not load stored reads");
+        .expect("could not load stored passes");
     let filter = PassFilter::new(last_stored);
     let writer = PassWriter::new(pool);
 

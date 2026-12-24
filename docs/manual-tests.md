@@ -45,13 +45,13 @@ Run these from `backend/`. Times are in UTC and come from the reader's clock.
 The latest passes:
 
 ```sh
-sqlite3 race.db "select * from reads order by id desc limit 10;"
+sqlite3 race.db "select * from passes order by id desc limit 10;"
 ```
 
 Passes of the same tag that overlap in time. The answer should be `0`:
 
 ```sh
-sqlite3 race.db "select count(*) from reads a join reads b on a.epc = b.epc and a.id < b.id and a.first_seen <= b.last_seen and b.first_seen <= a.last_seen;"
+sqlite3 race.db "select count(*) from passes a join passes b on a.epc = b.epc and a.id < b.id and a.first_seen <= b.last_seen and b.first_seen <= a.last_seen;"
 ```
 
 ## If a check fails
