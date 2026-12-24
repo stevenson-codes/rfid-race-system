@@ -26,12 +26,10 @@ pub async fn connect() -> Result<SqlitePool, sqlx::Error> {
 pub async fn stored_until(
     pool: &SqlitePool,
 ) -> Result<HashMap<String, DateTime<Utc>>, sqlx::Error> {
-    let rows: Vec<(String, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT epc, last_seen FROM reads
-         WHERE id IN (SELECT MAX(id) FROM reads GROUP BY epc)",
-    )
-    .fetch_all(pool)
-    .await?;
+    let rows: Vec<(String, DateTime<Utc>)> =
+        sqlx::query_as("SELECT epc, MAX(last_seen) FROM reads GROUP BY epc")
+            .fetch_all(pool)
+            .await?;
 
     Ok(rows.into_iter().collect())
 }

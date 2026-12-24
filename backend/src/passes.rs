@@ -2,10 +2,10 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, TimeDelta, Utc};
 
-pub const PASS_GAP: TimeDelta = TimeDelta::seconds(2);
-pub const PASS_MAX: TimeDelta = TimeDelta::seconds(10);
+const PASS_GAP: TimeDelta = TimeDelta::seconds(2);
+const PASS_MAX: TimeDelta = TimeDelta::seconds(10);
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub struct Pass {
     pub epc: String,
     pub antenna: i64,
@@ -36,7 +36,7 @@ impl PassFilter {
         antenna: i64,
         rssi_cdbm: i64,
     ) -> Vec<Pass> {
-        let mut closed = self.close_inactive(read_time);
+        let closed = self.close_expired(read_time);
 
         if self
             .last_closed
@@ -44,12 +44,6 @@ impl PassFilter {
             .is_some_and(|&last_seen| read_time <= last_seen)
         {
             return closed;
-        }
-
-        if let Some(pass) = self.curr_open.get(&epc)
-            && read_time - pass.first_seen >= PASS_MAX
-        {
-            closed.extend(self.close_pass(&epc));
         }
 
         match self.curr_open.get_mut(&epc) {
@@ -87,11 +81,13 @@ impl PassFilter {
         self.curr_open.clear();
     }
 
-    fn close_inactive(&mut self, now: DateTime<Utc>) -> Vec<Pass> {
+    fn close_expired(&mut self, now: DateTime<Utc>) -> Vec<Pass> {
         let epcs: Vec<String> = self
             .curr_open
             .iter()
-            .filter(|(_, pass)| now - pass.last_seen > PASS_GAP)
+            .filter(|(_, pass)| {
+                now - pass.last_seen > PASS_GAP || now - pass.first_seen >= PASS_MAX
+            })
             .map(|(epc, _)| epc.clone())
             .collect();
         self.close_passes(epcs)
@@ -120,6 +116,14 @@ mod tests {
 
     fn filter() -> PassFilter {
         PassFilter::new(HashMap::new())
+    }
+
+    fn add_reads(filter: &mut PassFilter, reads: &[(i64, &str)]) -> Vec<Pass> {
+        let mut closed = Vec::new();
+        for &(t, epc) in reads {
+            closed.extend(filter.add_read(at(t), epc.into(), 1, -5000 - t % 700));
+        }
+        closed
     }
 
     #[test]
@@ -215,25 +219,16 @@ mod tests {
         reads.extend((0..=10).map(|i| (i * 300, "a")));
         reads.extend((0..=10).map(|i| (6000 + i * 300, "b")));
         reads.extend((1..=10).map(|i| (9000 + i * 300, "a")));
-        let rssi = |t: i64| -5000 - t % 700;
 
         let mut reconnected = filter();
-        let mut stored = Vec::new();
-        for &(t, epc) in &reads[..16] {
-            stored.extend(reconnected.add_read(at(t), epc.into(), 1, rssi(t)));
-        }
+        let mut stored = add_reads(&mut reconnected, &reads[..16]);
         assert_eq!(stored.len(), 1);
         reconnected.discard_open();
-        for &(t, epc) in &reads {
-            stored.extend(reconnected.add_read(at(t), epc.into(), 1, rssi(t)));
-        }
+        stored.extend(add_reads(&mut reconnected, &reads));
         stored.extend(reconnected.close_all());
 
         let mut once = filter();
-        let mut expected = Vec::new();
-        for &(t, epc) in &reads {
-            expected.extend(once.add_read(at(t), epc.into(), 1, rssi(t)));
-        }
+        let mut expected = add_reads(&mut once, &reads);
         expected.extend(once.close_all());
 
         assert_eq!(expected.len(), 3);

@@ -6,7 +6,7 @@ use reqwest::{Client, StatusCode, header::CONTENT_TYPE};
 use tokio::time::{sleep, timeout};
 
 use crate::event::{Event, EventKind};
-use crate::passes::{Pass, PassFilter};
+use crate::passes::PassFilter;
 use crate::writer::PassWriter;
 
 const PRESET: &str = "race";
@@ -134,7 +134,7 @@ impl Reader {
                         }
                         last_event = Instant::now();
                         match serde_json::from_slice::<Event>(line) {
-                            Ok(event) => writer.add(handle_event(filter, &mut state, event)),
+                            Ok(event) => handle_event(event, filter, writer, &mut state),
                             Err(err) => println!("Could not parse event: {err}"),
                         }
                     }
@@ -183,26 +183,29 @@ impl StreamState {
     }
 }
 
-fn handle_event(filter: &mut PassFilter, state: &mut StreamState, event: Event) -> Vec<Pass> {
+fn handle_event(
+    event: Event,
+    filter: &mut PassFilter,
+    writer: &mut PassWriter,
+    state: &mut StreamState,
+) {
     match event.kind {
         EventKind::TagInventory { tag } => {
             state.check_clock(event.timestamp);
             match tag.epc_hex {
-                Some(epc) => {
-                    filter.add_read(event.timestamp, epc, tag.antenna_port, tag.peak_rssi_cdbm)
-                }
-                None => {
-                    state.warn_missing_epc();
-                    Vec::new()
-                }
+                Some(epc) => writer.add(filter.add_read(
+                    event.timestamp,
+                    epc,
+                    tag.antenna_port,
+                    tag.peak_rssi_cdbm,
+                )),
+                None => state.warn_missing_epc(),
             }
         }
         EventKind::InventoryStatus { status } => {
             println!("{}: reader is {}", event.timestamp, status.inventory_status);
             if status.inventory_status == "idle" {
-                filter.close_all()
-            } else {
-                Vec::new()
+                writer.add(filter.close_all());
             }
         }
         EventKind::Overflow { overflow } => {
@@ -213,9 +216,8 @@ fn handle_event(filter: &mut PassFilter, state: &mut StreamState, event: Event) 
                 overflow.first_event_timestamp,
                 overflow.last_event_timestamp
             );
-            Vec::new()
         }
-        EventKind::Other => Vec::new(),
+        EventKind::Other => {}
     }
 }
 

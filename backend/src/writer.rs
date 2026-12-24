@@ -30,10 +30,11 @@ impl PassWriter {
         if self.pending.is_empty() || self.retry_at.is_some_and(|at| Instant::now() < at) {
             return;
         }
-        match self.write_pending().await {
-            Ok(saved) => {
+        match db::insert_passes(&self.pool, &self.pending).await {
+            Ok(()) => {
                 self.retry_at = None;
-                saved.iter().for_each(print_saved);
+                self.pending.iter().for_each(print_saved);
+                self.pending.clear();
             }
             Err(err) => {
                 self.retry_at = Some(Instant::now() + RETRY_DELAY);
@@ -43,11 +44,6 @@ impl PassWriter {
                 );
             }
         }
-    }
-
-    async fn write_pending(&mut self) -> Result<Vec<Pass>, sqlx::Error> {
-        db::insert_passes(&self.pool, &self.pending).await?;
-        Ok(std::mem::take(&mut self.pending))
     }
 }
 
