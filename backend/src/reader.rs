@@ -153,13 +153,13 @@ fn next_line(buffer: &mut Vec<u8>) -> Option<Vec<u8>> {
 
 fn handle_event(event: Event, filter: &mut PassFilter, writer: &mut PassWriter) {
     match event.kind {
-        EventKind::TagInventory { tag } => {
-            if let Some(epc) = tag.epc_hex {
+        EventKind::TagInventory { read } => {
+            if let Some(epc) = read.epc_hex {
                 writer.add(filter.add_read(
                     event.timestamp,
                     epc,
-                    tag.antenna_port,
-                    tag.peak_rssi_cdbm,
+                    read.antenna_port,
+                    read.peak_rssi_cdbm,
                 ));
             }
         }

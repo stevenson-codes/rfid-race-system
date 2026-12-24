@@ -13,7 +13,7 @@ pub struct Event {
 pub enum EventKind {
     TagInventory {
         #[serde(rename = "tagInventoryEvent")]
-        tag: TagRead,
+        read: TagRead,
     },
     InventoryStatus {
         #[serde(rename = "inventoryStatusEvent")]
@@ -57,12 +57,16 @@ mod tests {
     fn parses_tag_read() {
         let line = r#"{"timestamp":"2026-12-23T21:45:26.335147730Z","eventType":"tagInventory","tagInventoryEvent":{"epcHex":"000000000000000000009090","antennaPort":1,"peakRssiCdbm":-5350}}"#;
         let event: Event = serde_json::from_str(line).unwrap();
-        let EventKind::TagInventory { tag } = event.kind else {
+        let EventKind::TagInventory { read } = event.kind else {
             panic!("expected a tag read, got {:?}", event.kind);
         };
-        assert_eq!(tag.epc_hex.as_deref(), Some("000000000000000000009090"));
-        assert_eq!(tag.antenna_port, 1);
-        assert_eq!(tag.peak_rssi_cdbm, -5350);
+        assert_eq!(
+            event.timestamp.to_rfc3339(),
+            "2026-12-23T21:45:26.335147730+00:00"
+        );
+        assert_eq!(read.epc_hex.as_deref(), Some("000000000000000000009090"));
+        assert_eq!(read.antenna_port, 1);
+        assert_eq!(read.peak_rssi_cdbm, -5350);
     }
 
     #[test]
@@ -81,7 +85,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_event_types_are_kept_as_other() {
+    fn unknown_event_types_become_other() {
         let line = r#"{"timestamp":"2026-12-23T21:53:02.478406600Z","eventType":"gpiTransition","gpiTransitionEvent":{"gpi":1}}"#;
         let event: Event = serde_json::from_str(line).unwrap();
         assert!(matches!(event.kind, EventKind::Other));
@@ -91,6 +95,6 @@ mod tests {
     fn reads_without_epc_hex_still_parse() {
         let line = r#"{"timestamp":"2026-12-23T21:45:26.335147730Z","eventType":"tagInventory","tagInventoryEvent":{"epc":"AAAAAAAAAAAAAJCQ","antennaPort":1,"peakRssiCdbm":-5350,"frequency":918750,"transmitPowerCdbm":3300}}"#;
         let event: Event = serde_json::from_str(line).unwrap();
-        assert!(matches!(event.kind, EventKind::TagInventory { tag } if tag.epc_hex.is_none()));
+        assert!(matches!(event.kind, EventKind::TagInventory { read } if read.epc_hex.is_none()));
     }
 }
