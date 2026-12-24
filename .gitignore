@@ -3,6 +3,10 @@
 backend/target/
 # Reader address and login (secrets)
 .env
+# Local SQLite database
+*.db
+*.db-shm
+*.db-wal
 
 # ---------- Frontend (Vite / Node) ----------
 node_modules
