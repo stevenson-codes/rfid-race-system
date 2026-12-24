@@ -83,7 +83,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn passes_are_kept_and_saved_after_a_failed_write() {
+    async fn passes_from_a_failed_write_are_saved_on_the_next_try() {
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
             .connect("sqlite::memory:")
