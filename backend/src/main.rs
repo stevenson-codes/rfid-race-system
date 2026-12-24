@@ -30,9 +30,9 @@ async fn main() {
         .with_state(Arc::clone(&reader));
 
     let port = env::var("PORT").unwrap_or_else(|_| "3000".to_string());
-    let listener = tokio::net::TcpListener::bind(format!("0.0.0.0:{port}"))
+    let listener = tokio::net::TcpListener::bind(format!("127.0.0.1:{port}"))
         .await
-        .unwrap();
+        .expect("could not open port");
     println!("Listening on http://localhost:{port}");
 
     tokio::spawn(async move { reader.run_stream(filter, writer).await });
