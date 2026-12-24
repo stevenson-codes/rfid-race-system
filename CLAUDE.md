@@ -10,7 +10,7 @@ Race timing with an Impinj R700 RFID reader. The Rust backend reads tag events f
   - `src/passes.rs`: `PassFilter` turns raw reads into passes, one row per tag per pass, keeping the strongest read. A pass closes after `PASS_GAP` (2 s) of silence or after `PASS_MAX` (10 s).
   - `src/writer.rs`: `PassWriter` queues closed passes and retries until they are saved.
   - `src/db.rs`: SQLite through sqlx. Migrations live in `migrations/` and run at startup.
-  - `.env` (not committed): `READER_URL` (hostname, no trailing `/`), `READER_USER`, `READER_PASSWORD`. Optional: `DATABASE_URL` (default `sqlite://race.db`), `PORT` (default 3000).
+  - `.env` (not committed): `READER_URL` (address starting with `https://`, no trailing `/`), `READER_USER`, `READER_PASSWORD`. Optional: `DATABASE_URL` (default `sqlite://race.db`), `PORT` (default 3000).
 - `frontend/rfid-race-system/`: Vite + React + TypeScript. Proxies `/api` to the backend.
 - `docs/progress.md`: what the reader sends, the buffering test results, reader settings changed, and next steps.
 

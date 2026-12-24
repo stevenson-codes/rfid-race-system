@@ -107,7 +107,7 @@ To go back to the factory values, send `PUT /api/v1/http-stream` with `{}` as th
 
 ## Backend
 
-The backend connects to the reader, turns its reads into passes and stores them in SQLite. It has two routes to start and stop the reader. It reads settings from `backend/.env`: `READER_URL` (the hostname, with no `/` at the end), `READER_USER` and `READER_PASSWORD`, plus the optional `DATABASE_URL` (default `sqlite://race.db`) and `PORT` (default 3000). Libraries added: `dotenvy` loads `.env`, `sqlx` runs SQLite, `serde` and `serde_json` parse events and `chrono` handles timestamps.
+The backend connects to the reader, turns its reads into passes and stores them in SQLite. It has two routes to start and stop the reader. It reads settings from `backend/.env`: `READER_URL` (the address, starting with `https://` and with no `/` at the end), `READER_USER` and `READER_PASSWORD`, plus the optional `DATABASE_URL` (default `sqlite://race.db`) and `PORT` (default 3000). Libraries added: `dotenvy` loads `.env`, `sqlx` runs SQLite, `serde` and `serde_json` parse events and `chrono` handles timestamps.
 
 **`reader.rs`** holds a `Reader`: the request tool, the reader's address and the login.
 
