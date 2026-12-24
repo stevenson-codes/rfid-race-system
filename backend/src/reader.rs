@@ -13,7 +13,7 @@ const PRESET_CONFIG: &str = include_str!("../race_preset.json");
 const RECONNECT_DELAY: Duration = Duration::from_secs(5);
 const STALL_TIMEOUT: Duration = Duration::from_secs(90);
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
-const QUIET_TIMEOUT: Duration = Duration::from_secs(5);
+const QUIET_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub struct Reader {
     client: Client,
