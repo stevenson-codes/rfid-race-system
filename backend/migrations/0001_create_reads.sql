@@ -7,7 +7,7 @@ CREATE TABLE reads (
     peak_time TEXT NOT NULL,
     peak_rssi_cdbm INTEGER NOT NULL,
     read_count INTEGER NOT NULL,
-    UNIQUE (epc, antenna, first_seen)
+    UNIQUE (epc, first_seen)
 );
 
 CREATE INDEX reads_peak_time ON reads (peak_time);
