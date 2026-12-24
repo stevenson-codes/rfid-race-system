@@ -12,6 +12,7 @@ Race timing with an Impinj R700 RFID reader. The Rust backend reads tag events f
   - `src/db.rs`: SQLite through sqlx. Migrations live in `migrations/` and run at startup.
   - `.env` (not committed): `READER_URL` (address starting with `https://`, no trailing `/`), `READER_USER`, `READER_PASSWORD`. Optional: `DATABASE_URL` (default `sqlite://race.db`), `PORT` (default 3000).
 - `frontend/rfid-race-system/`: Vite + React + TypeScript. Proxies `/api` to the backend.
+- `docs/manual-tests.md`: checks to run with the real reader before merging changes to the reader code.
 - `docs/progress.md`: what the reader sends, the buffering test results, reader settings changed, and next steps.
 
 ## Commands
