@@ -9,5 +9,3 @@ CREATE TABLE reads (
     read_count INTEGER NOT NULL,
     UNIQUE (epc, first_seen)
 );
-
-CREATE INDEX reads_peak_time ON reads (peak_time);
