@@ -119,6 +119,7 @@ The backend connects to the reader, turns its reads into passes and stores them 
 | `run_stream` | Loops forever: listen to the stream, and after a drop wait 5 seconds and reconnect. Throws away open passes before each connection, because the replay rebuilds them. |
 | `url` | Joins the reader's address and a path. |
 | `read_stream` | Splits the stream into lines, parses each event and feeds tag reads to the `PassFilter`. Hands closed passes to the `PassWriter`. Closes all passes after 5 s with no events, and gives up after 90 s with no data, including while waiting for the reader's first reply. |
+| `next_line` | Takes one complete line out of the buffer, or nothing if the rest has not arrived yet. |
 | `handle_event` | Sends a tag read to the filter. Closes all passes when the reader goes idle. Prints overflow warnings, warns if the reader's clock goes back, and skips reads without `epcHex`. |
 
 - **The reader is never switched on automatically.** If the reconnect loop did that, a Stop would last only until the next reconnect.
@@ -130,7 +131,7 @@ The backend connects to the reader, turns its reads into passes and stores them 
 
 | Function | What it does |
 | --- | --- |
-| `add_read` | Takes one read. Closes passes that have been quiet for more than 2 s, and the tag's own pass if it has lasted 10 s. Skips reads already stored. Returns the passes it closed. |
+| `add_read` | Takes one read. Closes every pass that has been quiet for more than 2 s or has lasted 10 s. Skips reads already stored. Returns the passes it closed. |
 | `close_all` | Closes every open pass. |
 | `discard_open` | Throws away open passes without saving them. |
 
@@ -148,7 +149,7 @@ The backend connects to the reader, turns its reads into passes and stores them 
 
 - **No duplicates after a reconnect:** every reconnect replays the whole buffer. At startup the backend loads each tag's last stored `last_seen` and skips reads at or before it. A unique key on `epc` and `first_seen` catches anything else.
 - **Passes open during a crash are not lost:** they were never saved, so their reads come after the tag's last stored pass and the replay rebuilds them.
-- **Tests:** `cargo test` runs 12 unit tests for event parsing, the pass rules (including a replay after a reconnect) and retrying a failed write.
+- **Tests:** `cargo test` runs 13 unit tests for event parsing, line splitting, the pass rules (including a replay after a reconnect) and retrying a failed write.
 
 **`main.rs`** loads `.env`, opens the database, shares one `Reader` between the routes and the stream job (using `Arc`), and starts the web server.
 

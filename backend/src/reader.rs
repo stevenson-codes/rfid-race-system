@@ -15,7 +15,7 @@ const RECONNECT_DELAY: Duration = Duration::from_secs(5);
 const STALL_TIMEOUT: Duration = Duration::from_secs(90);
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 const QUIET_TIMEOUT: Duration = Duration::from_secs(5);
-const CLOCK_STEP: TimeDelta = TimeDelta::seconds(1);
+const CLOCK_TOLERANCE: TimeDelta = TimeDelta::seconds(1);
 
 pub struct Reader {
     client: Client,
@@ -25,7 +25,7 @@ pub struct Reader {
 }
 
 #[derive(Default)]
-struct StreamState {
+struct Warnings {
     last_read: Option<DateTime<Utc>>,
     warned_missing_epc: bool,
 }
@@ -118,22 +118,21 @@ impl Reader {
 
         let mut buffer: Vec<u8> = Vec::new();
         let mut last_event = Instant::now();
-        let mut state = StreamState::default();
+        let mut warnings = Warnings::default();
 
         loop {
             match timeout(POLL_INTERVAL, response.chunk()).await {
                 Ok(Ok(Some(chunk))) => {
                     buffer.extend_from_slice(&chunk);
 
-                    while let Some(end) = buffer.iter().position(|&byte| byte == b'\n') {
-                        let line: Vec<u8> = buffer.drain(..=end).collect();
+                    while let Some(line) = next_line(&mut buffer) {
                         let line = line.trim_ascii();
                         if line.is_empty() {
                             continue;
                         }
                         last_event = Instant::now();
                         match serde_json::from_slice::<Event>(line) {
-                            Ok(event) => handle_event(event, filter, writer, &mut state),
+                            Ok(event) => handle_event(event, filter, writer, &mut warnings),
                             Err(err) => println!("Could not parse event: {err}"),
                         }
                     }
@@ -157,10 +156,10 @@ impl Reader {
     }
 }
 
-impl StreamState {
+impl Warnings {
     fn check_clock(&mut self, time: DateTime<Utc>) {
         if let Some(last) = self.last_read
-            && last - time > CLOCK_STEP
+            && last - time > CLOCK_TOLERANCE
         {
             println!(
                 "WARNING: reader clock went back from {last} to {time}, reads are skipped until it catches up"
@@ -177,15 +176,20 @@ impl StreamState {
     }
 }
 
+fn next_line(buffer: &mut Vec<u8>) -> Option<Vec<u8>> {
+    let end = buffer.iter().position(|&byte| byte == b'\n')?;
+    Some(buffer.drain(..=end).collect())
+}
+
 fn handle_event(
     event: Event,
     filter: &mut PassFilter,
     writer: &mut PassWriter,
-    state: &mut StreamState,
+    warnings: &mut Warnings,
 ) {
     match event.kind {
         EventKind::TagInventory { tag } => {
-            state.check_clock(event.timestamp);
+            warnings.check_clock(event.timestamp);
             match tag.epc_hex {
                 Some(epc) => writer.add(filter.add_read(
                     event.timestamp,
@@ -193,7 +197,7 @@ fn handle_event(
                     tag.antenna_port,
                     tag.peak_rssi_cdbm,
                 )),
-                None => state.warn_missing_epc(),
+                None => warnings.warn_missing_epc(),
             }
         }
         EventKind::InventoryStatus { status } => {
@@ -217,4 +221,20 @@ fn handle_event(
 
 fn get_env(name: &str) -> String {
     env::var(name).unwrap_or_else(|_| panic!("{name} is not set (check backend/.env)"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_split_across_chunks_comes_out_whole() {
+        let mut buffer = b"first\r\nsec".to_vec();
+        assert_eq!(next_line(&mut buffer).unwrap(), b"first\r\n");
+        assert_eq!(next_line(&mut buffer), None);
+
+        buffer.extend_from_slice(b"ond\r\n");
+        assert_eq!(next_line(&mut buffer).unwrap(), b"second\r\n");
+        assert!(buffer.is_empty());
+    }
 }
