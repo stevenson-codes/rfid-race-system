@@ -1,0 +1,20 @@
+.passes {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.passes th,
+.passes td {
+  padding: 0.35rem 0.75rem;
+  border-bottom: 1px solid #ddd;
+  text-align: right;
+}
+
+.passes th:first-child,
+.passes td:first-child {
+  text-align: left;
+}
+
+.passes .epc {
+  font-family: monospace;
+}

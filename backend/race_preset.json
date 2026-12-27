@@ -16,6 +16,14 @@
       "inventorySearchMode": "dual-target",
       "estimatedTagPopulation": 32,
       "rfMode": 1110
+    },
+    {
+      "antennaPort": 2,
+      "transmitPowerCdbm": 3300,
+      "inventorySession": 2,
+      "inventorySearchMode": "dual-target",
+      "estimatedTagPopulation": 32,
+      "rfMode": 1110
     }
   ]
 }

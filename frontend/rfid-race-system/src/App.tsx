@@ -1,4 +1,5 @@
 import { useState } from "react";
+import PassTable from "./PassTable.tsx";
 
 function App() {
   const [message, setMessage] = useState("");
@@ -19,6 +20,7 @@ function App() {
       <button onClick={() => sendReaderCommand("start")}>Start reader</button>
       <button onClick={() => sendReaderCommand("stop")}>Stop reader</button>
       <p>{message}</p>
+      <PassTable />
     </>
   );
 }
