@@ -34,7 +34,7 @@ With the `default` preset, a tag read looks like this:
 | Stream settings | `GET` / `PUT /api/v1/http-stream` | 200 / 204 |
 | API description | `GET /api/v1/openapi.json` | 200 (`/openapi.json` only redirects to the web page) |
 
-The reader has two presets, `default` and `race`. Both read from antenna 1 with the same radio settings. The backend uses `race`, defined in `backend/race_preset.json`. It sends `epcHex` in place of `epc` and leaves out `frequency`, `transmitPowerCdbm` and `tid`:
+The reader has two presets, `default` and `race`. `default` reads from antenna 1. The backend uses `race`, defined in `backend/race_preset.json`, which reads from antennas 1 and 2 with the same radio settings as `default`. The two-antenna version has not been tested on the reader yet. It sends `epcHex` in place of `epc` and leaves out `frequency`, `transmitPowerCdbm` and `tid`:
 
 ```json
 {"timestamp":"2026-12-24T00:56:03.937523270Z","eventType":"tagInventory",
