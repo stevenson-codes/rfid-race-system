@@ -7,7 +7,7 @@ The quick check takes about 5 minutes. Run the recovery checks as well when a ch
 ## Setup
 
 1. Check that `backend/.env` has `READER_URL`, `READER_USER` and `READER_PASSWORD`.
-2. From `backend/`, run `cargo run`. The terminal should print `Connected to reader stream`. The reader then resends its stored reads, so older passes may be saved first.
+2. From `backend/`, run `cargo run`. The terminal should print `NTP server listening on port 123`, `Connected to reader stream` and `Reader is set to sync its clock from ...`. The reader then resends its stored reads, so older passes may be saved first.
 3. From `frontend/rfid-race-system/`, run `npm run dev` and open the address it prints.
 4. Have one tag ready, and keep it away from the antenna until a step asks for it.
 
@@ -38,6 +38,20 @@ The quick check takes about 5 minutes. Run the recovery checks as well when a ch
 3. Reconnect the network. Expect `Connected to reader stream`, then the passes from the gap.
 4. Run the overlap query below.
 
+## Checking the clocks
+
+Run these before a race, with the backend running. The first shows how far this computer is from internet time, in seconds:
+
+```sh
+sntp time.apple.com
+```
+
+The second asks the reader about its sync, from `backend/`. Expect `synchronized` within about 10 seconds of connecting:
+
+```sh
+(source .env; curl -sk -u "$READER_USER:$READER_PASSWORD" "$READER_URL/api/v1/system/time/ntp")
+```
+
 ## Checking the database
 
 Run these from `backend/`. Times are in UTC and come from the reader's clock.
@@ -62,4 +76,6 @@ sqlite3 race.db "select count(*) from passes a join passes b on a.epc = b.epc an
 | "Could not start reader" with a 409 | Another preset is running. Press **Stop reader**, then **Start reader**. |
 | `Connected to reader stream`, but no `Saved ...` lines | The reader may be running a preset other than `race`, and reads without `epcHex` are skipped without a message. Press **Stop reader**, then **Start reader**. |
 | Changes to `race_preset.json` have no effect | `race` was already running. Press **Stop reader**, then **Start reader**. |
+| `Could not start NTP server` | Another program is using UDP port 123, such as a second copy of the backend. The reader's clock will drift until this is fixed. |
+| The reader stays `unsynchronized` | A firewall on this computer may be blocking UDP port 123 |
 | `Could not save ... passes, will retry` | The database file is locked, for example by an unfinished edit in another program |

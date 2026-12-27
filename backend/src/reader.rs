@@ -1,7 +1,12 @@
 use std::env;
+use std::error::Error;
+use std::net::{IpAddr, SocketAddr};
 use std::time::{Duration, Instant};
 
-use reqwest::{Client, StatusCode, header::CONTENT_TYPE};
+use reqwest::{Client, StatusCode, Url, header::CONTENT_TYPE};
+use serde::Deserialize;
+use serde_json::json;
+use tokio::net::{TcpSocket, lookup_host};
 use tokio::time::{sleep, timeout};
 
 use crate::event::{Event, EventKind};
@@ -10,9 +15,11 @@ use crate::writer::PassWriter;
 
 const PRESET: &str = "race";
 const PRESET_CONFIG: &str = include_str!("../race_preset.json");
+const NTP_PATH: &str = "/api/v1/system/time/ntp";
 const RECONNECT_DELAY: Duration = Duration::from_secs(5);
 const STALL_TIMEOUT: Duration = Duration::from_secs(90);
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
+const PROBE_TIMEOUT: Duration = Duration::from_secs(1);
 const QUIET_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub struct Reader {
@@ -20,6 +27,14 @@ pub struct Reader {
     base_url: String,
     user: String,
     password: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NtpServer {
+    server_id: u32,
+    server: String,
+    server_type: String,
 }
 
 impl Reader {
@@ -77,9 +92,13 @@ impl Reader {
     }
 
     pub async fn run_stream(&self, mut filter: PassFilter, mut writer: PassWriter) {
+        let mut startup_sync = true;
         loop {
             filter.discard_open();
-            if let Err(err) = self.read_stream(&mut filter, &mut writer).await {
+            if let Err(err) = self
+                .read_stream(&mut filter, &mut writer, &mut startup_sync)
+                .await
+            {
                 println!("Could not connect to reader: {err}");
             }
             writer.flush().await;
@@ -96,6 +115,7 @@ impl Reader {
         &self,
         filter: &mut PassFilter,
         writer: &mut PassWriter,
+        startup_sync: &mut bool,
     ) -> Result<(), reqwest::Error> {
         let mut response = self
             .client
@@ -105,6 +125,10 @@ impl Reader {
             .await?
             .error_for_status()?;
         println!("Connected to reader stream");
+        match self.sync_clock(*startup_sync).await {
+            Ok(()) => *startup_sync = false,
+            Err(err) => println!("Could not set up clock sync on the reader: {err}"),
+        }
 
         let mut buffer: Vec<u8> = Vec::new();
         let mut last_event = Instant::now();
@@ -144,6 +168,83 @@ impl Reader {
         }
         Ok(())
     }
+
+    async fn sync_clock(&self, sync_now: bool) -> Result<(), Box<dyn Error + Send + Sync>> {
+        let our_ip = self.local_ip().await?.to_string();
+        let body = self
+            .client
+            .get(self.url(&format!("{NTP_PATH}/servers")))
+            .basic_auth(&self.user, Some(&self.password))
+            .send()
+            .await?
+            .error_for_status()?
+            .bytes()
+            .await?;
+        let servers: Vec<NtpServer> = serde_json::from_slice(&body)?;
+
+        for old in servers
+            .iter()
+            .filter(|s| s.server_type == "static" && (sync_now || s.server != our_ip))
+        {
+            self.client
+                .delete(self.url(&format!("{NTP_PATH}/servers/{}", old.server_id)))
+                .basic_auth(&self.user, Some(&self.password))
+                .send()
+                .await?
+                .error_for_status()?;
+            println!("Removed NTP server {} from the reader", old.server);
+        }
+
+        if sync_now || !servers.iter().any(|s| s.server == our_ip) {
+            self.client
+                .post(self.url(&format!("{NTP_PATH}/servers")))
+                .basic_auth(&self.user, Some(&self.password))
+                .header(CONTENT_TYPE, "application/json")
+                .body(json!({ "server": our_ip }).to_string())
+                .send()
+                .await?
+                .error_for_status()?;
+        }
+
+        self.client
+            .put(self.url(NTP_PATH))
+            .basic_auth(&self.user, Some(&self.password))
+            .header(CONTENT_TYPE, "application/json")
+            .body(json!({ "active": true }).to_string())
+            .send()
+            .await?
+            .error_for_status()?;
+        println!("Reader is set to sync its clock from {our_ip}");
+        Ok(())
+    }
+
+    async fn local_ip(&self) -> Result<IpAddr, Box<dyn Error + Send + Sync>> {
+        let url = Url::parse(&self.base_url)?;
+        let host = url.host_str().ok_or("READER_URL has no host")?;
+        let port = url
+            .port_or_known_default()
+            .ok_or("READER_URL has no port")?;
+        let reader_addr = lookup_host((host, port))
+            .await?
+            .find(SocketAddr::is_ipv4)
+            .ok_or("the reader has no IPv4 address")?;
+
+        for interface in if_addrs::get_if_addrs()? {
+            let ip = interface.ip();
+            if ip.is_ipv4() && !ip.is_loopback() && can_connect(ip, reader_addr).await {
+                return Ok(ip);
+            }
+        }
+        Err("no network address on this computer can reach the reader".into())
+    }
+}
+
+async fn can_connect(from: IpAddr, to: SocketAddr) -> bool {
+    let Ok(socket) = TcpSocket::new_v4() else {
+        return false;
+    };
+    socket.bind(SocketAddr::new(from, 0)).is_ok()
+        && matches!(timeout(PROBE_TIMEOUT, socket.connect(to)).await, Ok(Ok(_)))
 }
 
 fn next_line(buffer: &mut Vec<u8>) -> Option<Vec<u8>> {

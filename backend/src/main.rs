@@ -1,5 +1,6 @@
 mod db;
 mod event;
+mod ntp;
 mod passes;
 mod reader;
 mod writer;
@@ -54,6 +55,11 @@ async fn main() {
         .expect("could not open port");
     println!("Listening on http://localhost:{port}");
 
+    tokio::spawn(async {
+        if let Err(err) = ntp::serve().await {
+            println!("Could not start NTP server, the reader's clock will not be synced: {err}");
+        }
+    });
     tokio::spawn(async move { reader.run_stream(filter, writer).await });
 
     axum::serve(listener, app).await.unwrap();
