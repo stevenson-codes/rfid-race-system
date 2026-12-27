@@ -1,11 +1,13 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, TimeDelta, Utc};
+use serde::Serialize;
+use sqlx::FromRow;
 
 const PASS_GAP: TimeDelta = TimeDelta::seconds(2);
 const PASS_MAX: TimeDelta = TimeDelta::seconds(10);
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Serialize, FromRow)]
 pub struct Pass {
     pub epc: String,
     pub antenna: i64,

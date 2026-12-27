@@ -7,11 +7,25 @@ mod writer;
 use std::env;
 use std::sync::Arc;
 
-use axum::{Router, extract::State, http::StatusCode, routing::post};
+use axum::{
+    Json, Router,
+    extract::State,
+    http::StatusCode,
+    routing::{get, post},
+};
+use sqlx::SqlitePool;
 
-use passes::PassFilter;
+use passes::{Pass, PassFilter};
 use reader::Reader;
 use writer::PassWriter;
+
+const PASS_LIMIT: i64 = 100;
+
+#[derive(Clone)]
+struct AppState {
+    reader: Arc<Reader>,
+    pool: SqlitePool,
+}
 
 #[tokio::main]
 async fn main() {
@@ -22,12 +36,17 @@ async fn main() {
         .await
         .expect("could not load stored passes");
     let filter = PassFilter::new(last_stored);
-    let writer = PassWriter::new(pool);
+    let writer = PassWriter::new(pool.clone());
+    let state = AppState {
+        reader: Arc::clone(&reader),
+        pool,
+    };
 
     let app = Router::new()
         .route("/api/reader/start", post(start_reader))
         .route("/api/reader/stop", post(stop_reader))
-        .with_state(Arc::clone(&reader));
+        .route("/api/passes", get(list_passes))
+        .with_state(state);
 
     let port = env::var("PORT").unwrap_or_else(|_| "3000".to_string());
     let listener = tokio::net::TcpListener::bind(format!("127.0.0.1:{port}"))
@@ -40,18 +59,31 @@ async fn main() {
     axum::serve(listener, app).await.unwrap();
 }
 
-async fn start_reader(
-    State(reader): State<Arc<Reader>>,
-) -> Result<StatusCode, (StatusCode, String)> {
-    reader.start_inventory().await.map_err(reader_error)?;
+async fn start_reader(State(state): State<AppState>) -> Result<StatusCode, (StatusCode, String)> {
+    state.reader.start_inventory().await.map_err(reader_error)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn stop_reader(
-    State(reader): State<Arc<Reader>>,
-) -> Result<StatusCode, (StatusCode, String)> {
-    reader.stop_inventory().await.map_err(reader_error)?;
+async fn stop_reader(State(state): State<AppState>) -> Result<StatusCode, (StatusCode, String)> {
+    state.reader.stop_inventory().await.map_err(reader_error)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_passes(
+    State(state): State<AppState>,
+) -> Result<Json<Vec<Pass>>, (StatusCode, String)> {
+    let passes = db::latest_passes(&state.pool, PASS_LIMIT)
+        .await
+        .map_err(database_error)?;
+    Ok(Json(passes))
+}
+
+fn database_error(err: sqlx::Error) -> (StatusCode, String) {
+    println!("Could not load passes: {err}");
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        format!("Could not load passes: {err}\n"),
+    )
 }
 
 fn reader_error(err: reqwest::Error) -> (StatusCode, String) {

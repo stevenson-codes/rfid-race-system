@@ -6,7 +6,7 @@ Last updated: 2026-12-23
 
 The backend now connects to the real Impinj R700 reader, and the frontend has buttons to start and stop it. Tests on the reader showed that its HTTP stream is reliable enough for race timing once its history buffer is switched on, so the project stays on the HTTP stream instead of moving to MQTT.
 
-The backend turns the raw reads into passes, one row per tag each time it is in range, and stores them in SQLite. That cuts about 172 reads per second down to about 1.4 rows per second. The frontend cannot show the stored passes yet, because there is no route to fetch them.
+The backend turns the raw reads into passes, one row per tag each time it is in range, and stores them in SQLite. That cuts about 172 reads per second down to about 1.4 rows per second. The frontend shows the 100 newest passes and refreshes them every second.
 
 ## What the reader sends
 
@@ -107,7 +107,7 @@ To go back to the factory values, send `PUT /api/v1/http-stream` with `{}` as th
 
 ## Backend
 
-The backend connects to the reader, turns its reads into passes and stores them in SQLite. It has two routes to start and stop the reader. It reads settings from `backend/.env`: `READER_URL` (the address, starting with `https://` and with no `/` at the end), `READER_USER` and `READER_PASSWORD`, plus the optional `DATABASE_URL` (default `sqlite://race.db`) and `PORT` (default 3000). Libraries added: `dotenvy` loads `.env`, `sqlx` runs SQLite, `serde` and `serde_json` parse events and `chrono` handles timestamps.
+The backend connects to the reader, turns its reads into passes and stores them in SQLite. It has routes to start and stop the reader and to list the newest passes. It reads settings from `backend/.env`: `READER_URL` (the address, starting with `https://` and with no `/` at the end), `READER_USER` and `READER_PASSWORD`, plus the optional `DATABASE_URL` (default `sqlite://race.db`) and `PORT` (default 3000). Libraries added: `dotenvy` loads `.env`, `sqlx` runs SQLite, `serde` and `serde_json` parse events and `chrono` handles timestamps.
 
 **`reader.rs`** holds a `Reader`: the request tool, the reader's address and the login.
 
@@ -149,20 +149,23 @@ The backend connects to the reader, turns its reads into passes and stores them 
 
 - **No duplicates after a reconnect:** every reconnect replays the whole buffer. At startup the backend loads each tag's last stored `last_seen` and skips reads at or before it. A unique key on `epc` and `first_seen` catches anything else.
 - **Passes open during a crash are not lost:** they were never saved, so their reads come after the tag's last stored pass and the replay rebuilds them.
-- **Tests:** `cargo test` runs 14 unit tests for event parsing, line splitting, finding each tag's last stored pass, the pass rules (including a replay after a reconnect) and retrying a failed write.
+- **Tests:** `cargo test` runs 15 unit tests for event parsing, line splitting, finding each tag's last stored pass, listing the newest passes, the pass rules (including a replay after a reconnect) and retrying a failed write.
 
-**`main.rs`** loads `.env`, opens the database, shares one `Reader` between the routes and the stream job (using `Arc`), and starts the web server.
+**`main.rs`** loads `.env`, opens the database, shares one `Reader` between the routes and the stream job (using `Arc`), gives the routes the database through `AppState`, and starts the web server.
 
 | Route | What it does | Reply |
 | --- | --- | --- |
 | `POST /api/reader/start` | Starts the reader | 204, or 502 with the reason |
 | `POST /api/reader/stop` | Stops the reader | 204, or 502 with the reason |
+| `GET /api/passes` | Lists the 100 newest passes, newest first | 200 with JSON, or 500 with the reason |
 
 All backend routes live under `/api/`, so other addresses are left for frontend pages.
 
 ## Frontend
 
 The page has a **Start reader** and a **Stop reader** button in place of the old hello and goodbye buttons. Each sends a POST to `/api/reader/start` or `/api/reader/stop` and shows "Reader started", "Reader stopped" or the error. The frontend is a Vite and React app in `frontend/rfid-race-system/`, and Vite forwards `/api` requests to the backend on port 3000.
+
+Below the buttons, `PassTable.tsx` fetches `/api/passes` every second and shows the passes in a table. Times are in the browser's time zone. A pass appears once it has closed, so a tag held by the antenna shows up after about 10 seconds. If a fetch fails, the page shows the error, keeps the last rows and tries again.
 
 ## Repository
 
@@ -174,7 +177,7 @@ The page has a **Start reader** and a **Stop reader** button in place of the old
 - [x] Split the stream into lines and read each event into a Rust type with serde, skipping keep-alive lines.
 - [x] Drop repeat reads: skip any event whose timestamp is at or before the last one saved.
 - [x] Save reads to a database. SQLite through sqlx, which can move to Postgres later.
-- [ ] Add routes the frontend can poll for stored passes, and show them on the page.
+- [x] Add routes the frontend can poll for stored passes, and show them on the page.
 - [ ] Decide how a race time is taken from a pass: the peak time, the first read or the last read. All three are stored.
 - [ ] Test a real pass, walking a tag past the antenna, to check the 2 s gap. So far only a still tag and a waved tag have been tested.
 - [ ] Decide whether stopping the backend with Ctrl+C should also stop the reader. Leaving it running keeps reads buffered if the backend crashes mid-race.
