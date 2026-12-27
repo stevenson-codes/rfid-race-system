@@ -2,9 +2,13 @@
 
 cd "$(dirname "$0")" || exit 1
 
-trap 'kill 0' EXIT
+backend_pid=
+frontend_pid=
+trap 'kill "$backend_pid" "$frontend_pid" 2>/dev/null || true' EXIT
 
 (cd backend && cargo run) &
+backend_pid=$!
 (cd frontend/rfid-race-system && npm run dev) &
+frontend_pid=$!
 
 wait
