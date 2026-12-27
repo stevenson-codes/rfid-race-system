@@ -1,0 +1,104 @@
+use std::time::{Duration, Instant};
+
+use sqlx::SqlitePool;
+
+use crate::db;
+use crate::passes::Pass;
+
+const RETRY_DELAY: Duration = Duration::from_secs(1);
+
+pub struct PassWriter {
+    pool: SqlitePool,
+    pending: Vec<Pass>,
+    retry_at: Option<Instant>,
+}
+
+impl PassWriter {
+    pub fn new(pool: SqlitePool) -> PassWriter {
+        PassWriter {
+            pool,
+            pending: Vec::new(),
+            retry_at: None,
+        }
+    }
+
+    pub fn add(&mut self, passes: Vec<Pass>) {
+        self.pending.extend(passes);
+    }
+
+    pub async fn flush(&mut self) {
+        if self.pending.is_empty() || self.retry_at.is_some_and(|at| Instant::now() < at) {
+            return;
+        }
+        match db::insert_passes(&self.pool, &self.pending).await {
+            Ok(()) => {
+                self.retry_at = None;
+                self.pending.iter().for_each(print_saved);
+                self.pending.clear();
+            }
+            Err(err) => {
+                self.retry_at = Some(Instant::now() + RETRY_DELAY);
+                println!(
+                    "Could not save {} passes, will retry: {err}",
+                    self.pending.len()
+                );
+            }
+        }
+    }
+}
+
+fn print_saved(pass: &Pass) {
+    println!(
+        "Saved {} antenna {}: peak {:.1} dBm at {}, {} reads over {:.1}s",
+        pass.epc,
+        pass.antenna,
+        pass.peak_rssi_cdbm as f64 / 100.0,
+        pass.peak_time.format("%H:%M:%S%.3f"),
+        pass.read_count,
+        (pass.last_seen - pass.first_seen).as_seconds_f64()
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::DateTime;
+    use sqlx::sqlite::SqlitePoolOptions;
+
+    fn pass(epc: &str, millis: i64) -> Pass {
+        let time = DateTime::from_timestamp_millis(millis).unwrap();
+        Pass {
+            epc: epc.into(),
+            antenna: 1,
+            first_seen: time,
+            last_seen: time,
+            peak_time: time,
+            peak_rssi_cdbm: -5000,
+            read_count: 1,
+        }
+    }
+
+    #[tokio::test]
+    async fn passes_from_a_failed_write_are_saved_on_the_next_try() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let mut writer = PassWriter::new(pool.clone());
+
+        writer.add(vec![pass("A", 0)]);
+        writer.flush().await;
+        assert_eq!(writer.pending.len(), 1);
+        assert!(writer.retry_at.is_some());
+
+        sqlx::migrate!().run(&pool).await.unwrap();
+        writer.add(vec![pass("B", 100)]);
+        writer.retry_at = None;
+        writer.flush().await;
+        assert!(writer.pending.is_empty());
+
+        let stored = db::last_stored(&pool).await.unwrap();
+        assert_eq!(stored.len(), 2);
+    }
+}
