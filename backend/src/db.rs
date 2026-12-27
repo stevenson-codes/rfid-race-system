@@ -35,7 +35,7 @@ pub async fn last_stored(pool: &SqlitePool) -> Result<HashMap<String, DateTime<U
 pub async fn latest_passes(pool: &SqlitePool, limit: i64) -> Result<Vec<Pass>, sqlx::Error> {
     sqlx::query_as(
         "SELECT epc, antenna, first_seen, last_seen, peak_time, peak_rssi_cdbm, read_count
-         FROM passes ORDER BY id DESC LIMIT ?",
+         FROM passes ORDER BY first_seen DESC, id DESC LIMIT ?"
     )
     .bind(limit)
     .fetch_all(pool)
