@@ -11,4 +11,4 @@ backend_pid=$!
 (cd frontend/rfid-race-system && npm run dev) &
 frontend_pid=$!
 
-wait
+wait -n "$backend_pid" "$frontend_pid"
