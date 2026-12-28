@@ -1,5 +1,6 @@
 mod db;
 mod event;
+mod ntp;
 mod passes;
 mod reader;
 mod writer;
@@ -16,7 +17,7 @@ use axum::{
 use sqlx::SqlitePool;
 
 use passes::{Pass, PassFilter};
-use reader::Reader;
+use reader::{ClockStatus, Reader};
 use writer::PassWriter;
 
 const PASS_LIMIT: i64 = 100;
@@ -45,6 +46,7 @@ async fn main() {
     let app = Router::new()
         .route("/api/reader/start", post(start_reader))
         .route("/api/reader/stop", post(stop_reader))
+        .route("/api/reader/clock", get(reader_clock))
         .route("/api/passes", get(list_passes))
         .with_state(state);
 
@@ -54,6 +56,11 @@ async fn main() {
         .expect("could not open port");
     println!("Listening on http://localhost:{port}");
 
+    tokio::spawn(async {
+        if let Err(err) = ntp::serve().await {
+            println!("Could not start NTP server, the reader's clock will not be synced: {err}");
+        }
+    });
     tokio::spawn(async move { reader.run_stream(filter, writer).await });
 
     axum::serve(listener, app).await.unwrap();
@@ -67,6 +74,13 @@ async fn start_reader(State(state): State<AppState>) -> Result<StatusCode, (Stat
 async fn stop_reader(State(state): State<AppState>) -> Result<StatusCode, (StatusCode, String)> {
     state.reader.stop_inventory().await.map_err(reader_error)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn reader_clock(
+    State(state): State<AppState>,
+) -> Result<Json<ClockStatus>, (StatusCode, String)> {
+    let status = state.reader.clock_status().await.map_err(reader_error)?;
+    Ok(Json(status))
 }
 
 async fn list_passes(

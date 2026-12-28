@@ -1,6 +1,6 @@
 # RFID race system: progress so far
 
-Last updated: 2026-12-23
+Last updated: 2026-12-27
 
 ## Where things stand
 
@@ -95,13 +95,14 @@ A 75-second recording with the 9090 tag next to the antenna had 12,913 reads fro
 
 ## Reader settings changed
 
-The stream settings were changed and the `race` preset was added. The reader's certificate, clock and other system settings are as they came.
+The stream settings were changed, the `race` preset was added and the reader now takes its time from the backend. The reader's certificate and other system settings are as they came.
 
 | Setting | Factory value | Now | What it does |
 | --- | --- | --- | --- |
 | `eventBufferSize` | 0 (off) | 300,000 (the maximum) | How many events the reader keeps for replay |
 | `eventAgeLimitMinutes` | 10 | 1,440 (24 hours, the maximum) | Events older than this are dropped without warning |
 | `keepAliveIntervalSeconds` | 30 | 30 | How often an empty line is sent when nothing else is |
+| NTP servers | None | The backend computer's address | Where the reader gets its time |
 
 To go back to the factory values, send `PUT /api/v1/http-stream` with `{}` as the body.
 
@@ -124,6 +125,14 @@ The backend connects to the reader, turns its reads into passes and stores them 
 
 - **The reader is never switched on automatically.** If the reconnect loop did that, a Stop would last only until the next reconnect.
 - **Certificate check skipped:** the request tool accepts the reader's self-signed certificate (`danger_accept_invalid_certs`). The connection is still encrypted, but the backend does not confirm it is talking to the real reader. That is fine on a private race network.
+
+**`ntp.rs`** is a small NTP server on UDP port 123. It answers with this computer's time.
+
+- **Why the backend serves the time:** the reader is cabled straight to the computer and cannot reach time servers on the internet.
+- **Setup on every connect:** `sync_clock` in `reader.rs` finds the computer address that can reach the reader, makes it the reader's only static NTP server and turns NTP on. Any other static NTP server on the reader is removed. If this fails, the backend prints why and keeps reading.
+- **Tested on 2026-12-27:** the reader was 92.5 s behind and matched the computer within about 4 s. The reader then measured its own offset as 0.14 ms.
+- **Quick sync at startup:** when the backend starts, it removes its own address from the reader and adds it again, which makes the reader sync within seconds. Later reconnects leave the address alone, so a dropped connection does not reset the sync. Restarting the backend during a race does.
+- **What it does not do:** it does not set the computer's own clock, which macOS looks after. The Mac was 3.5 s behind internet time that day until macOS corrected it, so check it before a race (see `manual-tests.md`).
 
 **`event.rs`** has the serde types for the reader's events: `tagInventory`, `inventoryStatus` and `overflow`, with any other type parsed as `Other`.
 
@@ -149,7 +158,7 @@ The backend connects to the reader, turns its reads into passes and stores them 
 
 - **No duplicates after a reconnect:** every reconnect replays the whole buffer. At startup the backend loads each tag's last stored `last_seen` and skips reads at or before it. A unique key on `epc` and `first_seen` catches anything else.
 - **Passes open during a crash are not lost:** they were never saved, so their reads come after the tag's last stored pass and the replay rebuilds them.
-- **Tests:** `cargo test` runs 15 unit tests for event parsing, line splitting, finding each tag's last stored pass, listing the newest passes, the pass rules (including a replay after a reconnect) and retrying a failed write.
+- **Tests:** `cargo test` runs 18 unit tests for event parsing, NTP replies, line splitting, finding each tag's last stored pass, listing the newest passes, the pass rules (including a replay after a reconnect) and retrying a failed write.
 
 **`main.rs`** loads `.env`, opens the database, shares one `Reader` between the routes and the stream job (using `Arc`), gives the routes the database through `AppState`, and starts the web server.
 
@@ -157,13 +166,14 @@ The backend connects to the reader, turns its reads into passes and stores them 
 | --- | --- | --- |
 | `POST /api/reader/start` | Starts the reader | 204, or 502 with the reason |
 | `POST /api/reader/stop` | Stops the reader | 204, or 502 with the reason |
+| `GET /api/reader/clock` | Asks the reader whether its clock is synced | 200 with `{"status": ...}` (`synchronized`, `unsynchronized` or `disabled`), or 502 with the reason |
 | `GET /api/passes` | Lists the 100 newest passes, newest first | 200 with JSON, or 500 with the reason |
 
 All backend routes live under `/api/`, so other addresses are left for frontend pages.
 
 ## Frontend
 
-The page has a **Start reader** and a **Stop reader** button in place of the old hello and goodbye buttons. Each sends a POST to `/api/reader/start` or `/api/reader/stop` and shows "Reader started", "Reader stopped" or the error. The frontend is a Vite and React app in `frontend/rfid-race-system/`, and Vite forwards `/api` requests to the backend on port 3000.
+The page has a **Start reader** and a **Stop reader** button in place of the old hello and goodbye buttons. Each sends a POST to `/api/reader/start` or `/api/reader/stop` and shows "Reader started", "Reader stopped" or the error. A **Check clock sync** button asks `/api/reader/clock` and shows whether the reader's clock is synced. The frontend is a Vite and React app in `frontend/rfid-race-system/`, and Vite forwards `/api` requests to the backend on port 3000.
 
 Below the buttons, `PassTable.tsx` fetches `/api/passes` every second and shows the passes in a table. Times are in the browser's time zone. A pass appears once it has closed, so a tag held by the antenna shows up after about 10 seconds. If a fetch fails, the page shows the error, keeps the last rows and tries again.
 
@@ -181,6 +191,6 @@ Below the buttons, `PassTable.tsx` fetches `/api/passes` every second and shows 
 - [ ] Decide how a race time is taken from a pass: the peak time, the first read or the last read. All three are stored.
 - [ ] Test a real pass, walking a tag past the antenna, to check the 2 s gap. So far only a still tag and a waved tag have been tested.
 - [ ] Decide whether stopping the backend with Ctrl+C should also stop the reader. Leaving it running keeps reads buffered if the backend crashes mid-race.
-- [ ] Set up clock sync (NTP) on the reader, before a race and not during one: if the clock goes back, reads are skipped until it catches up. Its clock was about 88 seconds behind the Mac, and race times come from the reader's timestamps.
+- [x] Set up clock sync (NTP) on the reader. Connect the backend before a race so the first sync does not happen during one: if the clock goes back, reads are skipped until it catches up.
 - [ ] Check whether the history buffer survives a reader reboot. It has not been tested and is probably lost.
 - [ ] Later, if the system runs on a shared network: check the reader's certificate properly, either by trusting only this reader's certificate or by installing a named certificate on the reader.

@@ -6,6 +6,7 @@ Race timing with an Impinj R700 RFID reader. The Rust backend reads tag events f
 
 - `backend/`: Rust (axum, tokio, reqwest). Serves on port 3000. All routes live under `/api/`.
   - `src/reader.rs`: talks to the reader. Puts `race_preset.json` on the reader as the `race` preset, starts and stops it, reads `/api/v1/data/stream` line by line, and reconnects when the stream drops.
+  - `src/ntp.rs`: small NTP server on UDP port 123 that gives out this computer's time. On every connect, `reader.rs` sets it as the reader's only static NTP server.
   - `src/event.rs`: serde types for the reader's events. EPCs come from `epcHex` (uppercase hex), which the `race` preset turns on.
   - `src/passes.rs`: `PassFilter` turns raw reads into passes, one row per tag per pass, keeping the strongest read. A pass closes after `PASS_GAP` (2 s) of silence or after `PASS_MAX` (10 s).
   - `src/writer.rs`: `PassWriter` queues closed passes and retries until they are saved.
