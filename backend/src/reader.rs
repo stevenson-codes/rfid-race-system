@@ -4,7 +4,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::time::{Duration, Instant};
 
 use reqwest::{Client, StatusCode, Url, header::CONTENT_TYPE};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::net::{TcpSocket, lookup_host};
 use tokio::time::{sleep, timeout};
@@ -27,6 +27,11 @@ pub struct Reader {
     base_url: String,
     user: String,
     password: String,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct ClockStatus {
+    status: String,
 }
 
 #[derive(Deserialize)]
@@ -89,6 +94,17 @@ impl Reader {
             .error_for_status()?;
         println!("Stopped inventory");
         Ok(())
+    }
+
+    pub async fn clock_status(&self) -> Result<ClockStatus, reqwest::Error> {
+        self.client
+            .get(self.url(NTP_PATH))
+            .basic_auth(&self.user, Some(&self.password))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await
     }
 
     pub async fn run_stream(&self, mut filter: PassFilter, mut writer: PassWriter) {
@@ -171,16 +187,15 @@ impl Reader {
 
     async fn sync_clock(&self, sync_now: bool) -> Result<(), Box<dyn Error + Send + Sync>> {
         let our_ip = self.local_ip().await?.to_string();
-        let body = self
+        let servers: Vec<NtpServer> = self
             .client
             .get(self.url(&format!("{NTP_PATH}/servers")))
             .basic_auth(&self.user, Some(&self.password))
             .send()
             .await?
             .error_for_status()?
-            .bytes()
+            .json()
             .await?;
-        let servers: Vec<NtpServer> = serde_json::from_slice(&body)?;
 
         for old in servers
             .iter()

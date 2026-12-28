@@ -40,17 +40,13 @@ The quick check takes about 5 minutes. Run the recovery checks as well when a ch
 
 ## Checking the clocks
 
-Run these before a race, with the backend running. The first shows how far this computer is from internet time, in seconds:
+Run these before a race, with the backend running. This shows how far this computer is from internet time, in seconds:
 
 ```sh
 sntp time.apple.com
 ```
 
-The second asks the reader about its sync, from `backend/`. Expect `synchronized` within about 10 seconds of connecting:
-
-```sh
-(source .env; curl -sk -u "$READER_USER:$READER_PASSWORD" "$READER_URL/api/v1/system/time/ntp")
-```
+Then press **Check clock sync** on the page. Expect "Reader clock is synced" within about 10 seconds of the backend connecting.
 
 ## Checking the database
 

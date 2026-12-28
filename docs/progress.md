@@ -166,13 +166,14 @@ The backend connects to the reader, turns its reads into passes and stores them 
 | --- | --- | --- |
 | `POST /api/reader/start` | Starts the reader | 204, or 502 with the reason |
 | `POST /api/reader/stop` | Stops the reader | 204, or 502 with the reason |
+| `GET /api/reader/clock` | Asks the reader whether its clock is synced | 200 with `{"status": ...}` (`synchronized`, `unsynchronized` or `disabled`), or 502 with the reason |
 | `GET /api/passes` | Lists the 100 newest passes, newest first | 200 with JSON, or 500 with the reason |
 
 All backend routes live under `/api/`, so other addresses are left for frontend pages.
 
 ## Frontend
 
-The page has a **Start reader** and a **Stop reader** button in place of the old hello and goodbye buttons. Each sends a POST to `/api/reader/start` or `/api/reader/stop` and shows "Reader started", "Reader stopped" or the error. The frontend is a Vite and React app in `frontend/rfid-race-system/`, and Vite forwards `/api` requests to the backend on port 3000.
+The page has a **Start reader** and a **Stop reader** button in place of the old hello and goodbye buttons. Each sends a POST to `/api/reader/start` or `/api/reader/stop` and shows "Reader started", "Reader stopped" or the error. A **Check clock sync** button asks `/api/reader/clock` and shows whether the reader's clock is synced. The frontend is a Vite and React app in `frontend/rfid-race-system/`, and Vite forwards `/api` requests to the backend on port 3000.
 
 Below the buttons, `PassTable.tsx` fetches `/api/passes` every second and shows the passes in a table. Times are in the browser's time zone. A pass appears once it has closed, so a tag held by the antenna shows up after about 10 seconds. If a fetch fails, the page shows the error, keeps the last rows and tries again.
 
