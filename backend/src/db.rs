@@ -32,11 +32,17 @@ pub async fn last_stored(pool: &SqlitePool) -> Result<HashMap<String, DateTime<U
     Ok(rows.into_iter().collect())
 }
 
-pub async fn latest_passes(pool: &SqlitePool, limit: i64) -> Result<Vec<Pass>, sqlx::Error> {
+pub async fn latest_passes(
+    pool: &SqlitePool,
+    tag: &str,
+    limit: i64,
+) -> Result<Vec<Pass>, sqlx::Error> {
     sqlx::query_as(
         "SELECT epc, antenna, first_seen, last_seen, peak_time, peak_rssi_cdbm, read_count
-         FROM passes ORDER BY first_seen DESC, id DESC LIMIT ?"
+         FROM passes WHERE instr(epc, ?) > 0
+         ORDER BY first_seen DESC, id DESC LIMIT ?",
     )
+    .bind(tag.trim().to_uppercase())
     .bind(limit)
     .fetch_all(pool)
     .await
@@ -113,6 +119,23 @@ mod tests {
             pass("C", "2026-12-23T10:00:07.000000001Z"),
             pass("B", "2026-12-23T10:00:06.5Z"),
         ];
-        assert_eq!(latest_passes(&pool, 2).await.unwrap(), expected);
+        assert_eq!(latest_passes(&pool, "", 2).await.unwrap(), expected);
+    }
+
+    #[sqlx::test]
+    async fn latest_passes_match_any_part_of_the_tag(pool: SqlitePool) {
+        let passes = [
+            pass("00AB9089", "2026-12-23T10:00:05Z"),
+            pass("00AB9049", "2026-12-23T10:00:06Z"),
+            pass("00AB9089", "2026-12-23T10:00:07Z"),
+        ];
+        insert_passes(&pool, &passes).await.unwrap();
+
+        let expected = [
+            pass("00AB9089", "2026-12-23T10:00:07Z"),
+            pass("00AB9089", "2026-12-23T10:00:05Z"),
+        ];
+        assert_eq!(latest_passes(&pool, " ab9089 ", 2).await.unwrap(), expected);
+        assert_eq!(latest_passes(&pool, "FFFF", 2).await.unwrap(), []);
     }
 }
