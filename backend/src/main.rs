@@ -10,10 +10,11 @@ use std::sync::Arc;
 
 use axum::{
     Json, Router,
-    extract::State,
+    extract::{Query, State},
     http::StatusCode,
     routing::{get, post},
 };
+use serde::Deserialize;
 use sqlx::SqlitePool;
 
 use passes::{Pass, PassFilter};
@@ -26,6 +27,12 @@ const PASS_LIMIT: i64 = 100;
 struct AppState {
     reader: Arc<Reader>,
     pool: SqlitePool,
+}
+
+#[derive(Deserialize)]
+struct PassQuery {
+    #[serde(default)]
+    tag: String,
 }
 
 #[tokio::main]
@@ -85,8 +92,9 @@ async fn reader_clock(
 
 async fn list_passes(
     State(state): State<AppState>,
+    Query(query): Query<PassQuery>,
 ) -> Result<Json<Vec<Pass>>, (StatusCode, String)> {
-    let passes = db::latest_passes(&state.pool, PASS_LIMIT)
+    let passes = db::latest_passes(&state.pool, &query.tag, PASS_LIMIT)
         .await
         .map_err(database_error)?;
     Ok(Json(passes))

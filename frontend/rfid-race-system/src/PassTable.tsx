@@ -16,6 +16,8 @@ type Pass = {
 function PassTable() {
   const [passes, setPasses] = useState<Pass[] | null>(null);
   const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const tag = search.trim();
 
   useEffect(() => {
     let stopped = false;
@@ -23,7 +25,7 @@ function PassTable() {
 
     async function poll() {
       try {
-        const latest = await fetchPasses();
+        const latest = await fetchPasses(tag);
         if (stopped) return;
         setPasses(latest);
         setError("");
@@ -39,14 +41,21 @@ function PassTable() {
       stopped = true;
       window.clearTimeout(timer);
     };
-  }, []);
+  }, [tag]);
 
   return (
     <section>
       <h2>Latest passes</h2>
+      <input
+        type="search"
+        aria-label="Search by tag"
+        placeholder="Search by tag, e.g. 9089"
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+      />
       {error && <p role="alert">{error}</p>}
       {passes === null && !error && <p>Loading passes...</p>}
-      {passes?.length === 0 && <p>No passes yet</p>}
+      {passes?.length === 0 && <p>{tag ? "No passes match this tag" : "No passes yet"}</p>}
       {passes && passes.length > 0 && (
         <table className="passes">
           <thead>
@@ -77,8 +86,8 @@ function PassTable() {
   );
 }
 
-async function fetchPasses(): Promise<Pass[]> {
-  const res = await fetch("/api/passes");
+async function fetchPasses(tag: string): Promise<Pass[]> {
+  const res = await fetch(`/api/passes?${new URLSearchParams({ tag })}`);
   if (!res.ok) throw new Error((await res.text()) || res.statusText);
   return res.json();
 }
