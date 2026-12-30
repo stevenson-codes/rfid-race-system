@@ -2,6 +2,7 @@ mod db;
 mod event;
 mod ntp;
 mod passes;
+mod race;
 mod reader;
 mod writer;
 
@@ -10,14 +11,16 @@ use std::sync::Arc;
 
 use axum::{
     Json, Router,
-    extract::{Query, State},
+    extract::{Path, Query, State},
     http::StatusCode,
-    routing::{get, post},
+    routing::{delete, get, post},
 };
-use serde::Deserialize;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
 use passes::{Pass, PassFilter};
+use race::{Bib, RunnerResult};
 use reader::{ClockStatus, Reader};
 use writer::PassWriter;
 
@@ -33,6 +36,18 @@ struct AppState {
 struct PassQuery {
     #[serde(default)]
     tag: String,
+}
+
+#[derive(Deserialize)]
+struct RaceStart {
+    started_at: DateTime<Utc>,
+}
+
+#[derive(Serialize)]
+struct RaceResults {
+    started_at: Option<DateTime<Utc>>,
+    race_laps: f64,
+    runners: Vec<RunnerResult>,
 }
 
 #[tokio::main]
@@ -55,6 +70,10 @@ async fn main() {
         .route("/api/reader/stop", post(stop_reader))
         .route("/api/reader/clock", get(reader_clock))
         .route("/api/passes", get(list_passes))
+        .route("/api/bibs", get(list_bibs).post(add_bib))
+        .route("/api/bibs/{bib}", delete(remove_bib))
+        .route("/api/race/start", post(start_race).put(correct_race_start))
+        .route("/api/race/results", get(race_results))
         .with_state(state);
 
     let port = env::var("PORT").unwrap_or_else(|_| "3000".to_string());
@@ -100,11 +119,97 @@ async fn list_passes(
     Ok(Json(passes))
 }
 
+async fn list_bibs(State(state): State<AppState>) -> Result<Json<Vec<Bib>>, (StatusCode, String)> {
+    let bibs = db::list_bibs(&state.pool).await.map_err(database_error)?;
+    Ok(Json(bibs))
+}
+
+async fn add_bib(
+    State(state): State<AppState>,
+    Json(bib): Json<Bib>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let bib = bib
+        .cleaned()
+        .map_err(|reason| (StatusCode::BAD_REQUEST, reason.to_string()))?;
+    db::insert_bib(&state.pool, &bib).await.map_err(|err| {
+        if err
+            .as_database_error()
+            .is_some_and(|err| err.is_unique_violation())
+        {
+            let reason = "That bib or tag is already registered".to_string();
+            (StatusCode::CONFLICT, reason)
+        } else {
+            database_error(err)
+        }
+    })?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn remove_bib(
+    State(state): State<AppState>,
+    Path(bib): Path<i64>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    if db::delete_bib(&state.pool, bib)
+        .await
+        .map_err(database_error)?
+    {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err((StatusCode::NOT_FOUND, format!("Bib {bib} is not registered")))
+    }
+}
+
+async fn start_race(
+    State(state): State<AppState>,
+    Json(race): Json<RaceStart>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    db::insert_race(&state.pool, race.started_at)
+        .await
+        .map_err(database_error)?;
+    println!("Race started at {}", race.started_at);
+    Ok(StatusCode::CREATED)
+}
+
+async fn correct_race_start(
+    State(state): State<AppState>,
+    Json(race): Json<RaceStart>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    if db::correct_race_start(&state.pool, race.started_at)
+        .await
+        .map_err(database_error)?
+    {
+        println!("Race start corrected to {}", race.started_at);
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err((StatusCode::NOT_FOUND, "No race has started".to_string()))
+    }
+}
+
+async fn race_results(
+    State(state): State<AppState>,
+) -> Result<Json<RaceResults>, (StatusCode, String)> {
+    let bibs = db::list_bibs(&state.pool).await.map_err(database_error)?;
+    let started_at = db::latest_race_start(&state.pool)
+        .await
+        .map_err(database_error)?;
+    let passes = match started_at {
+        Some(start) => db::bib_passes_since(&state.pool, start)
+            .await
+            .map_err(database_error)?,
+        None => Vec::new(),
+    };
+    Ok(Json(RaceResults {
+        started_at,
+        race_laps: race::RACE_LAPS,
+        runners: race::standings(bibs, &passes, started_at),
+    }))
+}
+
 fn database_error(err: sqlx::Error) -> (StatusCode, String) {
-    println!("Could not load passes: {err}");
+    println!("Database request failed: {err}");
     (
         StatusCode::INTERNAL_SERVER_ERROR,
-        format!("Could not load passes: {err}\n"),
+        format!("Database request failed: {err}\n"),
     )
 }
 

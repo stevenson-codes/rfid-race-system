@@ -1,5 +1,6 @@
 import { useState } from "react";
 import PassTable from "./PassTable.tsx";
+import ResultsPage from "./ResultsPage.tsx";
 
 const CLOCK_MESSAGES: Record<string, string> = {
   synchronized: "Reader clock is synced",
@@ -35,11 +36,14 @@ function App() {
   return (
     <>
       <h1>RFID Race System</h1>
+      <nav>
+        <a href="/">Passes</a> | <a href="/results">Results</a>
+      </nav>
       <button onClick={() => sendReaderCommand("start")}>Start reader</button>
       <button onClick={() => sendReaderCommand("stop")}>Stop reader</button>
       <button onClick={checkClock}>Check clock sync</button>
       <p>{message}</p>
-      <PassTable />
+      {window.location.pathname === "/results" ? <ResultsPage /> : <PassTable />}
     </>
   );
 }
