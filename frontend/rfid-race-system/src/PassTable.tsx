@@ -1,7 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { usePolling } from "./api.ts";
 import "./PassTable.css";
-
-const POLL_INTERVAL_MS = 1000;
 
 type Pass = {
   epc: string;
@@ -14,38 +13,15 @@ type Pass = {
 };
 
 function PassTable() {
-  const [passes, setPasses] = useState<Pass[] | null>(null);
-  const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const tag = search.trim();
-
-  useEffect(() => {
-    let stopped = false;
-    let timer: number | undefined;
-
-    async function poll() {
-      try {
-        const latest = await fetchPasses(tag);
-        if (stopped) return;
-        setPasses(latest);
-        setError("");
-      } catch (err) {
-        if (stopped) return;
-        setError(`Could not load passes, retrying: ${err}`);
-      }
-      timer = window.setTimeout(poll, POLL_INTERVAL_MS);
-    }
-
-    poll();
-    return () => {
-      stopped = true;
-      window.clearTimeout(timer);
-    };
-  }, [tag]);
+  const { data: passes, error } = usePolling<Pass[]>(
+    `/api/passes?${new URLSearchParams({ tag })}`,
+  );
 
   return (
     <section>
-      <h2>Latest passes</h2>
+      <h2>Passes</h2>
       <input
         type="search"
         aria-label="Search by tag"
@@ -84,12 +60,6 @@ function PassTable() {
       )}
     </section>
   );
-}
-
-async function fetchPasses(tag: string): Promise<Pass[]> {
-  const res = await fetch(`/api/passes?${new URLSearchParams({ tag })}`);
-  if (!res.ok) throw new Error((await res.text()) || res.statusText);
-  return res.json();
 }
 
 function formatTime(time: string) {

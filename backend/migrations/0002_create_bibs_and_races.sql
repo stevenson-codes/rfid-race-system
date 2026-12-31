@@ -1,0 +1,10 @@
+CREATE TABLE bibs (
+    bib INTEGER PRIMARY KEY,
+    epc TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL
+);
+
+CREATE TABLE races (
+    id INTEGER PRIMARY KEY,
+    started_at TEXT NOT NULL
+);

@@ -7,6 +7,7 @@ use sqlx::SqlitePool;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous};
 
 use crate::passes::Pass;
+use crate::race::Bib;
 
 const DEFAULT_DATABASE_URL: &str = "sqlite://race.db";
 
@@ -32,18 +33,13 @@ pub async fn last_stored(pool: &SqlitePool) -> Result<HashMap<String, DateTime<U
     Ok(rows.into_iter().collect())
 }
 
-pub async fn latest_passes(
-    pool: &SqlitePool,
-    tag: &str,
-    limit: i64,
-) -> Result<Vec<Pass>, sqlx::Error> {
+pub async fn list_passes(pool: &SqlitePool, tag: &str) -> Result<Vec<Pass>, sqlx::Error> {
     sqlx::query_as(
         "SELECT epc, antenna, first_seen, last_seen, peak_time, peak_rssi_cdbm, read_count
          FROM passes WHERE instr(epc, ?) > 0
-         ORDER BY first_seen DESC, id DESC LIMIT ?",
+         ORDER BY first_seen DESC, id DESC",
     )
     .bind(tag.trim().to_uppercase())
-    .bind(limit)
     .fetch_all(pool)
     .await
 }
@@ -67,6 +63,70 @@ pub async fn insert_passes(pool: &SqlitePool, passes: &[Pass]) -> Result<(), sql
         .await?;
     }
     transaction.commit().await
+}
+
+pub async fn list_bibs(pool: &SqlitePool) -> Result<Vec<Bib>, sqlx::Error> {
+    sqlx::query_as("SELECT bib, epc, name FROM bibs ORDER BY bib")
+        .fetch_all(pool)
+        .await
+}
+
+pub async fn insert_bib(pool: &SqlitePool, bib: &Bib) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO bibs (bib, epc, name) VALUES (?, ?, ?)")
+        .bind(bib.bib)
+        .bind(&bib.epc)
+        .bind(&bib.name)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+pub async fn delete_bib(pool: &SqlitePool, bib: i64) -> Result<bool, sqlx::Error> {
+    let deleted = sqlx::query("DELETE FROM bibs WHERE bib = ?")
+        .bind(bib)
+        .execute(pool)
+        .await?;
+    Ok(deleted.rows_affected() > 0)
+}
+
+pub async fn insert_race(pool: &SqlitePool, started_at: DateTime<Utc>) -> Result<(), sqlx::Error> {
+    sqlx::query("INSERT INTO races (started_at) VALUES (?)")
+        .bind(started_at)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+pub async fn correct_race_start(
+    pool: &SqlitePool,
+    started_at: DateTime<Utc>,
+) -> Result<bool, sqlx::Error> {
+    let updated =
+        sqlx::query("UPDATE races SET started_at = ? WHERE id = (SELECT MAX(id) FROM races)")
+            .bind(started_at)
+            .execute(pool)
+            .await?;
+    Ok(updated.rows_affected() > 0)
+}
+
+pub async fn latest_race_start(pool: &SqlitePool) -> Result<Option<DateTime<Utc>>, sqlx::Error> {
+    sqlx::query_scalar("SELECT started_at FROM races ORDER BY id DESC LIMIT 1")
+        .fetch_optional(pool)
+        .await
+}
+
+pub async fn bib_passes_since(
+    pool: &SqlitePool,
+    start: DateTime<Utc>,
+) -> Result<Vec<Pass>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT epc, antenna, first_seen, last_seen, peak_time, peak_rssi_cdbm, read_count
+         FROM passes WHERE epc IN (SELECT epc FROM bibs) AND peak_time >= ?
+         ORDER BY peak_time",
+    )
+    .bind(start)
+    .fetch_all(pool)
+    .await
 }
 
 #[cfg(test)]
@@ -107,7 +167,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn latest_passes_are_newest_first_up_to_the_limit(pool: SqlitePool) {
+    async fn passes_are_listed_newest_first(pool: SqlitePool) {
         let passes = [
             pass("A", "2026-12-23T10:00:05Z"),
             pass("B", "2026-12-23T10:00:06.5Z"),
@@ -118,12 +178,13 @@ mod tests {
         let expected = [
             pass("C", "2026-12-23T10:00:07.000000001Z"),
             pass("B", "2026-12-23T10:00:06.5Z"),
+            pass("A", "2026-12-23T10:00:05Z"),
         ];
-        assert_eq!(latest_passes(&pool, "", 2).await.unwrap(), expected);
+        assert_eq!(list_passes(&pool, "").await.unwrap(), expected);
     }
 
     #[sqlx::test]
-    async fn latest_passes_match_any_part_of_the_tag(pool: SqlitePool) {
+    async fn listed_passes_match_any_part_of_the_tag(pool: SqlitePool) {
         let passes = [
             pass("00AB9089", "2026-12-23T10:00:05Z"),
             pass("00AB9049", "2026-12-23T10:00:06Z"),
@@ -135,7 +196,68 @@ mod tests {
             pass("00AB9089", "2026-12-23T10:00:07Z"),
             pass("00AB9089", "2026-12-23T10:00:05Z"),
         ];
-        assert_eq!(latest_passes(&pool, " ab9089 ", 2).await.unwrap(), expected);
-        assert_eq!(latest_passes(&pool, "FFFF", 2).await.unwrap(), []);
+        assert_eq!(list_passes(&pool, " ab9089 ").await.unwrap(), expected);
+        assert_eq!(list_passes(&pool, "FFFF").await.unwrap(), []);
+    }
+
+    #[sqlx::test]
+    async fn a_bib_or_tag_can_only_be_registered_once(pool: SqlitePool) {
+        let bib = |bib, epc: &str| Bib {
+            bib,
+            epc: epc.into(),
+            name: "".into(),
+        };
+        insert_bib(&pool, &bib(1, "A")).await.unwrap();
+        assert!(insert_bib(&pool, &bib(1, "B")).await.is_err());
+        assert!(insert_bib(&pool, &bib(2, "A")).await.is_err());
+
+        assert!(delete_bib(&pool, 1).await.unwrap());
+        assert!(!delete_bib(&pool, 1).await.unwrap());
+        insert_bib(&pool, &bib(2, "A")).await.unwrap();
+        assert_eq!(list_bibs(&pool).await.unwrap(), [bib(2, "A")]);
+    }
+
+    #[sqlx::test]
+    async fn correcting_the_start_changes_only_the_latest_race(pool: SqlitePool) {
+        let (first, second, corrected) = (
+            time("2026-12-23T10:00:00Z"),
+            time("2026-12-23T11:00:00Z"),
+            time("2026-12-23T10:59:58.5Z"),
+        );
+        assert_eq!(latest_race_start(&pool).await.unwrap(), None);
+        assert!(!correct_race_start(&pool, corrected).await.unwrap());
+
+        insert_race(&pool, first).await.unwrap();
+        insert_race(&pool, second).await.unwrap();
+        assert!(correct_race_start(&pool, corrected).await.unwrap());
+
+        let starts: Vec<DateTime<Utc>> =
+            sqlx::query_scalar("SELECT started_at FROM races ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(starts, [first, corrected]);
+        assert_eq!(latest_race_start(&pool).await.unwrap(), Some(corrected));
+    }
+
+    #[sqlx::test]
+    async fn bib_passes_leave_out_other_tags_and_earlier_passes(pool: SqlitePool) {
+        let passes = [
+            pass("A", "2026-12-23T09:59:59.9Z"),
+            pass("A", "2026-12-23T10:00:00.5Z"),
+            pass("B", "2026-12-23T10:00:01Z"),
+        ];
+        insert_passes(&pool, &passes).await.unwrap();
+        let bib = Bib {
+            bib: 1,
+            epc: "A".into(),
+            name: "".into(),
+        };
+        insert_bib(&pool, &bib).await.unwrap();
+
+        let since = bib_passes_since(&pool, time("2026-12-23T10:00:00Z"))
+            .await
+            .unwrap();
+        assert_eq!(since, [pass("A", "2026-12-23T10:00:00.5Z")]);
     }
 }
