@@ -9,7 +9,7 @@ Race timing with an Impinj R700 RFID reader. The Rust backend reads tag events f
   - `src/ntp.rs`: small NTP server on UDP port 123 that gives out this computer's time. On every connect, `reader.rs` sets it as the reader's only static NTP server.
   - `src/event.rs`: serde types for the reader's events. EPCs come from `epcHex` (uppercase hex), which the `race` preset turns on.
   - `src/passes.rs`: `PassFilter` turns raw reads into passes, one row per tag per pass, keeping the strongest read. A pass closes after `PASS_GAP` (2 s) of silence or after `PASS_MAX` (10 s).
-  - `src/race.rs`: turns stored passes into laps and standings. Lap rules (12.5 laps, minimum lap time) are constants at the top.
+  - `src/race.rs`: turns stored passes into laps and standings. Every pass after the race start counts as a lap.
   - `src/writer.rs`: `PassWriter` queues closed passes and retries until they are saved.
   - `src/db.rs`: SQLite through sqlx. Migrations live in `migrations/` and run at startup.
   - `.env` (not committed): `READER_URL` (address starting with `https://`, no trailing `/`), `READER_USER`, `READER_PASSWORD`. Optional: `DATABASE_URL` (default `sqlite://race.db`), `PORT` (default 3000).

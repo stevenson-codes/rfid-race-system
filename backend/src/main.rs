@@ -24,8 +24,6 @@ use race::{Bib, RunnerResult};
 use reader::{ClockStatus, Reader};
 use writer::PassWriter;
 
-const PASS_LIMIT: i64 = 100;
-
 #[derive(Clone)]
 struct AppState {
     reader: Arc<Reader>,
@@ -46,7 +44,6 @@ struct RaceStart {
 #[derive(Serialize)]
 struct RaceResults {
     started_at: Option<DateTime<Utc>>,
-    race_laps: f64,
     runners: Vec<RunnerResult>,
 }
 
@@ -113,7 +110,7 @@ async fn list_passes(
     State(state): State<AppState>,
     Query(query): Query<PassQuery>,
 ) -> Result<Json<Vec<Pass>>, (StatusCode, String)> {
-    let passes = db::latest_passes(&state.pool, &query.tag, PASS_LIMIT)
+    let passes = db::list_passes(&state.pool, &query.tag)
         .await
         .map_err(database_error)?;
     Ok(Json(passes))
@@ -200,7 +197,6 @@ async fn race_results(
     };
     Ok(Json(RaceResults {
         started_at,
-        race_laps: race::RACE_LAPS,
         runners: race::standings(bibs, &passes, started_at),
     }))
 }

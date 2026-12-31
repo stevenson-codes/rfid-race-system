@@ -6,7 +6,7 @@ Last updated: 2026-12-29
 
 The backend now connects to the real Impinj R700 reader, and the frontend has buttons to start and stop it. Tests on the reader showed that its HTTP stream is reliable enough for race timing once its history buffer is switched on, so the project stays on the HTTP stream instead of moving to MQTT.
 
-The backend turns the raw reads into passes, one row per tag each time it is in range, and stores them in SQLite. That cuts about 172 reads per second down to about 1.4 rows per second. The frontend shows the 100 newest passes and refreshes them every second.
+The backend turns the raw reads into passes, one row per tag each time it is in range, and stores them in SQLite. That cuts about 172 reads per second down to about 1.4 rows per second. The frontend shows every stored pass and refreshes them every second.
 
 ## What the reader sends
 
@@ -108,7 +108,7 @@ To go back to the factory values, send `PUT /api/v1/http-stream` with `{}` as th
 
 ## Backend
 
-The backend connects to the reader, turns its reads into passes and stores them in SQLite. It has routes to start and stop the reader and to list the newest passes. It reads settings from `backend/.env`: `READER_URL` (the address, starting with `https://` and with no `/` at the end), `READER_USER` and `READER_PASSWORD`, plus the optional `DATABASE_URL` (default `sqlite://race.db`) and `PORT` (default 3000). Libraries added: `dotenvy` loads `.env`, `sqlx` runs SQLite, `serde` and `serde_json` parse events and `chrono` handles timestamps.
+The backend connects to the reader, turns its reads into passes and stores them in SQLite. It has routes to start and stop the reader and to list the passes. It reads settings from `backend/.env`: `READER_URL` (the address, starting with `https://` and with no `/` at the end), `READER_USER` and `READER_PASSWORD`, plus the optional `DATABASE_URL` (default `sqlite://race.db`) and `PORT` (default 3000). Libraries added: `dotenvy` loads `.env`, `sqlx` runs SQLite, `serde` and `serde_json` parse events and `chrono` handles timestamps.
 
 **`reader.rs`** holds a `Reader`: the request tool, the reader's address and the login.
 
@@ -158,7 +158,7 @@ The backend connects to the reader, turns its reads into passes and stores them 
 
 - **No duplicates after a reconnect:** every reconnect replays the whole buffer. At startup the backend loads each tag's last stored `last_seen` and skips reads at or before it. A unique key on `epc` and `first_seen` catches anything else.
 - **Passes open during a crash are not lost:** they were never saved, so their reads come after the tag's last stored pass and the replay rebuilds them.
-- **Tests:** `cargo test` runs 29 unit tests for lap counting, bibs and races, event parsing, NTP replies, line splitting, finding each tag's last stored pass, listing the newest passes, the pass rules (including a replay after a reconnect) and retrying a failed write.
+- **Tests:** `cargo test` runs 25 unit tests for lap counting, bibs and races, event parsing, NTP replies, line splitting, finding each tag's last stored pass, listing the passes, the pass rules (including a replay after a reconnect) and retrying a failed write.
 
 **`main.rs`** loads `.env`, opens the database, shares one `Reader` between the routes and the stream job (using `Arc`), gives the routes the database through `AppState`, and starts the web server.
 
@@ -167,7 +167,7 @@ The backend connects to the reader, turns its reads into passes and stores them 
 | `POST /api/reader/start` | Starts the reader | 204, or 502 with the reason |
 | `POST /api/reader/stop` | Stops the reader | 204, or 502 with the reason |
 | `GET /api/reader/clock` | Asks the reader whether its clock is synced | 200 with `{"status": ...}` (`synchronized`, `unsynchronized` or `disabled`), or 502 with the reason |
-| `GET /api/passes` | Lists the 100 newest passes, newest first. `?tag=` keeps only tags containing that text | 200 with JSON, or 500 with the reason |
+| `GET /api/passes` | Lists every stored pass, newest first. `?tag=` keeps only tags containing that text | 200 with JSON, or 500 with the reason |
 | `GET /api/bibs` | Lists the registered bibs | 200 with JSON |
 | `POST /api/bibs` | Registers `{"bib", "epc", "name"}` | 201, 400 if invalid, or 409 if the bib or tag is taken |
 | `DELETE /api/bibs/{bib}` | Removes a bib | 204, or 404 |
@@ -181,11 +181,7 @@ All backend routes live under `/api/`, so other addresses are left for frontend 
 
 `race.rs` works out the results from the stored passes on every request, so correcting the start time or registering a bib late updates them. Bibs are in the `bibs` table and start times in `races`; the latest race is the one shown.
 
-The race is 12.5 laps of a 400 m track. Runners start half a lap before the antennas, so crossing 1 is lap 0.5 and crossing 13 is the finish.
-
-- **One crossing can be several passes**, so passes starting within 10 s of the first count as one crossing, timed at the strongest read.
-- **A new crossing** needs 40 s since the last one began, and 10 s without a read of that tag. The first needs 20 s since the start.
-- **A missed read is not repaired:** the runner shows one lap too few, with one lap time about twice as long as the others.
+Every stored pass of a registered tag after the start time counts as one lap, timed at its strongest read. Runners start half a lap before the antennas, so the first pass is lap 0.5. There are no other conditions yet, so stray reads, or a tag that stays in range, add extra laps.
 
 ## Frontend
 
@@ -206,7 +202,7 @@ Below the buttons, `PassTable.tsx` fetches `/api/passes` every second and shows 
 - [x] Add routes the frontend can poll for stored passes, and show them on the page.
 - [x] Decide how a race time is taken from a pass: results use the peak time. The first and last reads are stored too.
 - [ ] Test the results page with the real reader, walking or running tags past the antenna.
-- [ ] Decide how to correct a lap when a read is missed.
+- [ ] Decide which passes count as a lap (signal strength, minimum lap time) and how to correct a missed one.
 - [ ] Test a real pass, walking a tag past the antenna, to check the 2 s gap. So far only a still tag and a waved tag have been tested.
 - [ ] Decide whether stopping the backend with Ctrl+C should also stop the reader. Leaving it running keeps reads buffered if the backend crashes mid-race.
 - [x] Set up clock sync (NTP) on the reader. Connect the backend before a race so the first sync does not happen during one: if the clock goes back, reads are skipped until it catches up.

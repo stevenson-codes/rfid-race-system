@@ -10,13 +10,11 @@ type Lap = {
 };
 
 type RunnerResult = Bib & {
-  finished: boolean;
   laps: Lap[];
 };
 
 type RaceResults = {
   started_at: string | null;
-  race_laps: number;
   runners: RunnerResult[];
 };
 
@@ -25,13 +23,13 @@ function ResultsPage() {
   const [openBib, setOpenBib] = useState<number | null>(null);
 
   if (!results) return <p>{error || "Loading results..."}</p>;
-  const { started_at, race_laps, runners } = results;
+  const { started_at, runners } = results;
 
   return (
     <>
       {error && <p role="alert">{error}</p>}
       <RaceClock startedAt={started_at} />
-      <h2>Results: {race_laps} laps</h2>
+      <h2>Results</h2>
       {runners.length === 0 && <p>Register bibs below to see results</p>}
       {runners.length > 0 && (
         <table className="results">
@@ -42,7 +40,6 @@ function ResultsPage() {
               <th className="text">Name</th>
               <th>Laps</th>
               <th>Elapsed time</th>
-              <th className="text">Status</th>
               <th></th>
             </tr>
           </thead>
@@ -58,7 +55,6 @@ function ResultsPage() {
                     <td className="text">{runner.name}</td>
                     <td>{last?.lap ?? 0}</td>
                     <td>{last ? formatElapsed(last.elapsed_ms) : "–"}</td>
-                    <td className="text">{status(runner, started_at)}</td>
                     <td>
                       <button
                         aria-expanded={open}
@@ -71,7 +67,7 @@ function ResultsPage() {
                   </tr>
                   {open && last && (
                     <tr>
-                      <td colSpan={7}>
+                      <td colSpan={6}>
                         <LapTable laps={runner.laps} />
                       </td>
                     </tr>
@@ -108,12 +104,6 @@ function LapTable({ laps }: { laps: Lap[] }) {
       </tbody>
     </table>
   );
-}
-
-function status(runner: RunnerResult, startedAt: string | null) {
-  if (!startedAt) return "Not started";
-  if (runner.finished) return "Finished";
-  return runner.laps.length > 0 ? "Running" : "No reads yet";
 }
 
 function formatElapsed(ms: number) {

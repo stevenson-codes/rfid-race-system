@@ -21,7 +21,7 @@ function PassTable() {
 
   return (
     <section>
-      <h2>Latest passes</h2>
+      <h2>Passes</h2>
       <input
         type="search"
         aria-label="Search by tag"
